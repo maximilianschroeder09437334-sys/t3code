@@ -54,8 +54,6 @@ export const InvolvedThread = Schema.Struct({
   phase: Schema.Literals(["involved", "paused", "continued", "picked_up", "not_picked_up"]),
   /** The last notice this thread received. */
   notice: Schema.optionalKey(Schema.Literals(["eta_request", "save_point", "reminder"])),
-  /** An earlier ETA round reached this thread. Only needed until handoff. */
-  notifiedBefore: Schema.optionalKey(Schema.Boolean),
   eta: Schema.optionalKey(EtaReport),
   /** The last send; with nothing sent yet, since when it waits for restart recovery. */
   continuationSentAt: Schema.optionalKey(Schema.String),
@@ -129,7 +127,6 @@ export const SafeUpdateIntent = Schema.Struct({
       waiting: Schema.optionalKey(Schema.Array(ThreadId)),
     }),
   ),
-  /** On a pre-handoff record this commits cancellation while release and notices are pending. */
   endReason: Schema.optionalKey(Schema.String),
 });
 export type SafeUpdateIntent = typeof SafeUpdateIntent.Type;

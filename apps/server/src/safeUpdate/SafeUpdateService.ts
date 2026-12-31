@@ -588,11 +588,8 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
           orchestrator.resumeQueuedRunsAfterUpdateHold(DateTime.makeUnsafe(intent.createdAt)),
         ),
       ),
-      Effect.as(true),
       Effect.catchCause((cause) =>
-        Effect.logWarning("safe update: resuming held queues failed", { cause }).pipe(
-          Effect.as(false),
-        ),
+        Effect.logWarning("safe update: resuming held queues failed", { cause }),
       ),
     );
 
@@ -766,9 +763,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
           phase: "collecting_eta",
           round: (intent.round ?? 0) + 1,
           etaDeadline: iso(now + limits.etaReplyMinutes * MINUTE),
-          threads: intent.threads.map(({ eta: _eta, notice, ...thread }) =>
-            notice === undefined ? thread : { ...thread, notifiedBefore: true },
-          ),
+          threads: intent.threads.map(({ eta: _eta, notice: _notice, ...thread }) => thread),
         },
         now,
       );
@@ -782,34 +777,28 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     reason: string,
     now: number,
   ) {
-    // Keep the journal nonterminal until cleanup finishes. After a crash step resumes here.
-    // Queue release only touches still-held sends and dispatch replays existing command receipts.
-    const pending =
-      intent.endReason === undefined
-        ? yield* persist({ ...intent, endReason: reason }, now)
-        : intent;
-    const failures: string[] = [];
-    if (!(yield* releaseHold(pending))) failures.push("Could not resume all held queues.");
-    const current = yield* observe;
-    for (const thread of pending.threads) {
-      const issuer = thread.threadId === pending.issuingThreadId;
-      if (!issuer && thread.notice === undefined && !thread.notifiedBefore) continue;
-      if (stoppedOrSettled(current, thread.threadId)) continue;
-      const delivered = yield* send(
-        pending,
-        thread.threadId,
-        issuer ? "alert-cancelled" : "cancelled",
-        issuer
-          ? `The T3 Code update to ${pending.targetVersion} was cancelled: ${reason} Nothing was installed. Tell the user with t3_user_ping.`
-          : `The T3 Code update to ${pending.targetVersion} was cancelled. Continue your work.`,
-        issuer ? "failed" : "updated",
-      );
-      if (!delivered) failures.push(`Cancellation notice not confirmed for ${thread.threadId}.`);
+    // Always release: after a restart the in-memory hold flag is gone, but runs held
+    // before the restart are still parked and must resume.
+    yield* releaseHold(intent);
+    for (const thread of intent.threads) {
+      if (thread.threadId === intent.issuingThreadId) {
+        yield* send(
+          intent,
+          thread.threadId,
+          "alert-cancelled",
+          `The T3 Code update to ${intent.targetVersion} was cancelled: ${reason} Nothing was installed and held messages are released. Tell the user with t3_user_ping.`,
+          "failed",
+        );
+      } else if (thread.notice !== undefined) {
+        yield* send(
+          intent,
+          thread.threadId,
+          "cancelled",
+          `The T3 Code update to ${intent.targetVersion} was cancelled. Continue your work.`,
+        );
+      }
     }
-    return yield* persist(
-      { ...pending, phase: "cancelled", endReason: [reason, ...failures].join(" ") },
-      now,
-    );
+    return yield* persist({ ...intent, phase: "cancelled", endReason: reason }, now);
   });
 
   /**
@@ -1070,8 +1059,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       {
         ...next,
         phase: "handed_to_watchdog",
-        // Older targets decode the handoff strictly. Drop pre-handoff bookkeeping.
-        threads: next.threads.map(({ notifiedBefore: _earlier, ...thread }) => {
+        threads: next.threads.map((thread) => {
           const shell = observation.shells.get(thread.threadId);
           const seen = shell === undefined ? thread : involve(shell);
           return {
@@ -1389,18 +1377,8 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
             return Option.some(intent.phase);
           }
         }
-        // A postponement can release the hold and then fail to save, leaving quiescing on disk.
-        // In that case even the first observation must come after reacquiring the hold.
-        if (
-          intent.phase === "quiescing" &&
-          intent.ownerBoot === boot &&
-          intent.endReason === undefined
-        )
-          yield* hold.hold;
         const observation = yield* observe;
-        if (Intent.isPreHandoff(intent.phase) && intent.endReason !== undefined)
-          intent = yield* cancel(intent, intent.endReason, now);
-        else if (!Intent.isTerminal(intent.phase) && intent.ownerBoot !== boot)
+        if (!Intent.isTerminal(intent.phase) && intent.ownerBoot !== boot)
           intent = yield* adopt(intent, now);
         // The watchdog arms while threads work; when it refuses, nobody waits for the save point.
         if (Intent.isPreHandoff(intent.phase)) {

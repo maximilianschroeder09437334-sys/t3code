@@ -32,7 +32,7 @@ import type {
   OrchestrationV2ServerCommand,
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
-import { CommandId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 
 const ISSUER = ThreadId.make("issuer");
@@ -183,7 +183,6 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
   let onSteer = (_message: Message) => {};
   let elevated = false;
   let resumedQueues = 0;
-  let releaseFails = false;
   const threads = Layer.mock(ThreadManagementService.ThreadManagementService)({
     // A steer into a running turn; recorded next to the queued messages, as a steer_active one.
     sendToThread: (input) =>
@@ -259,19 +258,11 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
   const resumedSince: Array<string> = [];
   const orchestrator = Layer.mock(Orchestrator.OrchestratorV2)({
     resumeQueuedRunsAfterUpdateHold: (heldSince) =>
-      releaseFails
-        ? Effect.fail(
-            new Orchestrator.OrchestratorDispatchError({
-              commandId: CommandId.make("command:system:release-update-held-sends"),
-              commandType: "message.dispatch",
-              cause: "Could not read the parked runs.",
-            }),
-          )
-        : Effect.sync(() => {
-            resumedQueues++;
-            resumedSince.push(DateTime.formatIso(heldSince));
-            return 0;
-          }),
+      Effect.sync(() => {
+        resumedQueues++;
+        resumedSince.push(DateTime.formatIso(heldSince));
+        return 0;
+      }),
   });
   const host = Layer.succeed(
     SafeUpdateService.SafeUpdateHost,
@@ -496,9 +487,6 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
     watchdogScript,
     readPlan,
     resumedQueues: () => resumedQueues,
-    failRelease: () => {
-      releaseFails = true;
-    },
     resumedSince: () => resumedSince,
     boot,
     installerPath,
@@ -1082,64 +1070,6 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
       }),
     );
 
-    it.effect("keeps the hold and sends nothing when automatic cancellation cannot be saved", () =>
-      Effect.gen(function* () {
-        const h = yield* harness([running(ISSUER)]);
-        const server = yield* h.boot(FROM);
-        const { intentId } = yield* enqueue(h, server.service);
-        yield* server.hold.hold;
-        yield* h.editIntent((intent) => {
-          intent.phase = "quiescing";
-        });
-        yield* h.writeStatus(intentId, { phase: "done", outcome: "failed" });
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const { dir } = yield* h.inServer(Intent.paths(intentId));
-        yield* fs.makeDirectory(path.join(dir, "intent.next.json"));
-        yield* Effect.flip(server.service.step);
-        expect(yield* server.hold.isHeld).toBe(true);
-        expect(h.resumedQueues()).toBe(0);
-        expect(h.sent).toEqual([]);
-      }),
-    );
-
-    it.effect("reacquires a lost hold before handing off a saved quiescing record", () =>
-      Effect.gen(function* () {
-        const h = yield* harness([running(ISSUER)]);
-        const server = yield* h.boot(FROM);
-        const { intentId } = yield* enqueue(h, server.service);
-        yield* h.writeStatus(intentId, {});
-        yield* h.editIntent((intent) => {
-          intent.phase = "quiescing";
-        });
-        h.shells.set(ISSUER, idle(ISSUER));
-        expect(yield* server.hold.isHeld).toBe(false);
-        expect(yield* server.service.step).toEqual(Option.some("handed_to_watchdog"));
-        expect(yield* server.hold.isHeld).toBe(true);
-      }),
-    );
-
-    it.effect("finishes an interrupted cancellation and records undelivered cleanup", () =>
-      Effect.gen(function* () {
-        const h = yield* harness([running(ISSUER), running(A)]);
-        const first = yield* h.boot(FROM);
-        const { intentId } = yield* enqueue(h, first.service);
-        yield* first.service.step;
-        yield* h.editIntent((intent) => {
-          intent.endReason = "Arming failed.";
-        });
-        h.failRelease();
-        h.failQueue(true);
-        const second = yield* h.boot(FROM);
-        expect(yield* second.service.step).toEqual(Option.some("cancelled"));
-        const final = yield* h.archived(intentId);
-        expect(final.endReason).toContain("Arming failed.");
-        expect(final.endReason).toContain("Could not resume all held queues.");
-        expect(final.endReason).toContain(`notice not confirmed for ${A}`);
-        expect(yield* h.exists("go", intentId)).toBe(false);
-      }),
-    );
-
     it.effect("cancels while threads still work when the watchdog refuses to arm", () =>
       Effect.gen(function* () {
         const h = yield* harness([running(ISSUER), running(A)]);
@@ -1494,21 +1424,6 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         expect(yield* server.hold.isHeld).toBe(false);
         h.shells.set(ISSUER, idle(ISSUER));
         expect(yield* server.service.step).toEqual(Option.some("handed_to_watchdog"));
-      }),
-    );
-
-    it.effect("notifies an idle earlier recipient when the watchdog stops in a new round", () =>
-      Effect.gen(function* () {
-        const { h, server, intentId } = yield* postponedFor(jobs);
-        h.shells.set(A, idle(A));
-        h.shells.set(ISSUER, running(ISSUER));
-        expect(yield* server.service.step).toEqual(Option.some("collecting_eta"));
-        yield* h.writeStatus(intentId, { phase: "done", outcome: "failed" });
-        expect(yield* server.service.step).toEqual(Option.some("cancelled"));
-        expect(
-          h.sent.filter((m) => m.threadId === A && kindOf(m)?.startsWith("cancelled")),
-        ).toHaveLength(1);
-        expect(yield* server.service.step).toEqual(Option.none());
       }),
     );
 
