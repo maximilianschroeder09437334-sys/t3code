@@ -2765,13 +2765,19 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const readTask = Effect.fn("OrchestratorMcpService.readTask")(function* (
+  const readTaskObservation = Effect.fn("OrchestratorMcpService.readTask")(function* (
     scope: McpThreadInvocationScope,
     taskId: NodeId,
     waitTimedOut = false,
     acknowledgeTerminal = false,
     acknowledgementOperation = "task-status-acknowledge",
-  ): Effect.fn.Return<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure> {
+  ): Effect.fn.Return<
+    {
+      readonly task: OrchestratorMcpDelegateTaskResult;
+      readonly stop?: () => { runId: RunId | undefined; queued: ReadonlySet<RunId> };
+    },
+    OrchestratorMcpFailure
+  > {
     yield* requireCapability(scope);
     const task = (yield* loadTasks(scope.thread.threadId, [taskId])).find(
       (candidate) =>
@@ -2782,7 +2788,7 @@ const make = Effect.gen(function* () {
     if (task === undefined) {
       const holder = yield* movedTaskHolder(scope.thread.threadId, taskId);
       if (holder !== undefined && holder.threadId !== scope.thread.threadId)
-        return yield* readTask(
+        return yield* readTaskObservation(
           { ...scope, thread: { ...scope.thread, threadId: holder.threadId } },
           holder.taskId,
           waitTimedOut,
@@ -2796,14 +2802,14 @@ const make = Effect.gen(function* () {
     if (task.transferredTo !== undefined) {
       const holder = yield* movedTaskHolder(scope.thread.threadId, taskId);
       if (holder !== undefined)
-        return yield* readTask(
+        return yield* readTaskObservation(
           { ...scope, thread: { ...scope.thread, threadId: holder.threadId } },
           holder.taskId,
           waitTimedOut,
         );
     }
     if (task.childThreadId === null) {
-      return yield* readRemoteTask(scope, task, waitTimedOut, acknowledgeTerminal);
+      return { task: yield* readRemoteTask(scope, task, waitTimedOut, acknowledgeTerminal) };
     }
     const childControls = yield* threadManagement
       .getThreadRecords(
@@ -3028,8 +3034,32 @@ const make = Effect.gen(function* () {
         );
     }
     if (resultRunIds.length > 0) observe?.("taskResultLookup", resultRecords.turnItems);
-    return response;
+    return {
+      task: response,
+      // Only cancellation needs the attempt and queue from this same read. A follow-up
+      // can be queued behind a live turn belonging to a different task.
+      stop: () => {
+        const run =
+          followupRuns === undefined
+            ? (ThreadManagementService.latestActiveRun(childControls) ??
+              childControls.runs.findLast((candidate) => candidate.status === "queued") ??
+              taskResultRun ??
+              childRun)
+            : taskResultRun;
+        return {
+          runId: run?.id,
+          queued: new Set(
+            run?.status === "queued"
+              ? [run.id]
+              : childControls.runs.filter((row) => row.status === "queued").map((row) => row.id),
+          ),
+        };
+      },
+    };
   });
+
+  const readTask = (...args: Parameters<typeof readTaskObservation>) =>
+    Effect.map(readTaskObservation(...args), (observation) => observation.task);
 
   /**
    * Blocks for `mode=wait`. A wait that ends without a terminal result, including an
@@ -4240,7 +4270,8 @@ const make = Effect.gen(function* () {
       // A child can hand the task to a successor until cancellation commits under the parent's
       // lock. Each pass checks, stops and disposes for one binding, and starts over on a change.
       for (let attempt = 1; ; attempt++) {
-        const current = yield* readTask(scope, input.taskId);
+        const { task: current, stop } = yield* readTaskObservation(scope, input.taskId);
+        const observed = stop?.();
         const childThreadId = current.childThreadId;
         const rebound = Effect.map(
           readTask(scope, input.taskId),
@@ -4314,6 +4345,8 @@ const make = Effect.gen(function* () {
                   ),
                 );
         const stopChild = Effect.gen(function* () {
+          if (observed?.runId === undefined)
+            return yield* failure("task_not_cancellable", "The task moved or has no child run.");
           const commandId = stableCommandId({ scope, requestKey: key, operation: "cancel-task" });
           const reason = agentStopReason(input.reason);
           const command = {
@@ -4327,6 +4360,7 @@ const make = Effect.gen(function* () {
             .cancelDelegatedTask({
               parentThreadId: scope.thread.threadId,
               taskId: input.taskId,
+              expectedRunId: observed.runId,
               command,
               stopDescendants: (remoteDispatch) =>
                 threadManagement.stopDelegatedTasks({
@@ -4344,6 +4378,8 @@ const make = Effect.gen(function* () {
                 ),
               ),
             );
+          // A queued target is cancelled under both locks, or interrupted if it started.
+          if (observed.queued.has(observed.runId)) return;
           const stopped = yield* threadManagement
             .getThreadRecords(childThreadId, ["runs", "messages"], { messageRoles: ["user"] })
             .pipe(Effect.mapError(threadManagementFailure));
@@ -4355,6 +4391,7 @@ const make = Effect.gen(function* () {
           for (const run of stopped.runs) {
             if (
               run.status !== "queued" ||
+              !observed.queued.has(run.id) ||
               (run.delegatedTaskId !== input.taskId &&
                 run.id !== current.childRunId &&
                 !parentMessageIds.has(run.userMessageId))
@@ -4424,12 +4461,7 @@ const make = Effect.gen(function* () {
           return subagents.some((task) => task.id === input.taskId && task.status === "cancelled");
         }).pipe(Effect.mapError(threadManagementFailure));
         if (isTerminalTaskStatus(current.status)) {
-          // The child can still run work for another turn, so it is stopped either way.
-          const stopped = yield* Effect.result(stopWithinLimit);
-          if (Result.isFailure(stopped)) {
-            if (yield* rebound) continue;
-            return yield* stopped.failure;
-          }
+          // A finished task no longer owns whatever the child is doing now.
           const cancelled = yield* cancelOrphan;
           if (yield* rebound) continue;
           yield* disposeCompletionDelivery;
@@ -4445,7 +4477,7 @@ const make = Effect.gen(function* () {
           !child.runs.some(
             (run) =>
               run.status === "queued" &&
-              (run.delegatedTaskId === input.taskId || run.id === current.childRunId),
+              (run.delegatedTaskId === input.taskId || run.id === observed?.runId),
           )
         ) {
           if (yield* cancelOrphan) return { taskId: input.taskId, status: "cancelled" };

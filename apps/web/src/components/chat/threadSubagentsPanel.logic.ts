@@ -5,6 +5,7 @@ import {
   resolveOverviewSubagentStopTarget,
   resolveShellReconciledSubagentTiming,
   type OverviewSubagentStopTarget,
+  type SubagentStopShell,
   type SubagentShellTimingSource,
 } from "@t3tools/client-runtime/state/thread-subagents";
 import { resolveActiveThreadRun } from "@t3tools/client-runtime/state/thread-workflows";
@@ -88,7 +89,7 @@ export function reconcileProjectedSubagent<
 export function resolvePanelSubagentStopTarget(input: {
   readonly subagent: OrchestrationV2Subagent | null | undefined;
   readonly childThreadId: ThreadId | null;
-  readonly childThread: Pick<OrchestrationV2ThreadShell, "lineage" | "creationSource"> | null;
+  readonly childThread: SubagentStopShell | null;
   readonly active: boolean;
   readonly canOperate: boolean;
   readonly canOperateWorkflow: boolean;

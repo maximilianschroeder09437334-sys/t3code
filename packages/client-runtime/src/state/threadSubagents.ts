@@ -8,6 +8,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2TurnItemStatus,
+  type SubagentStopTarget,
 } from "@t3tools/contracts/orchestrationV2";
 import { copySorted } from "@t3tools/shared/Array";
 
@@ -405,7 +406,27 @@ export type OverviewSubagentStopTarget =
       readonly kind: "workflow" | "subagent";
       readonly input: { readonly threadId: ThreadId; readonly subagentId: NodeId };
     }
-  | { readonly kind: "thread"; readonly input: { readonly threadId: ThreadId } };
+  | {
+      readonly kind: "thread";
+      readonly input: {
+        readonly threadId: ThreadId;
+        readonly subagentTarget: SubagentStopTarget | null;
+      };
+    };
+
+export type SubagentStopShell = Pick<OrchestrationV2ThreadShell, "lineage" | "creationSource"> &
+  Partial<
+    Pick<
+      OrchestrationV2ThreadShell,
+      | "ownerThreadId"
+      | "activeRunId"
+      | "latestRunId"
+      | "activityRunStatus"
+      | "status"
+      | "pendingBackgroundTasks"
+      | "runningSubagentCount"
+    >
+  >;
 
 /**
  * Resolves how Stop reaches a subagent row in an Agents overview, reusing
@@ -414,23 +435,50 @@ export type OverviewSubagentStopTarget =
 export function resolveOverviewSubagentStopTarget(input: {
   readonly subagent: Subagent | null;
   readonly childThreadId: ThreadId | null;
-  readonly childShell: Pick<OrchestrationV2ThreadShell, "lineage" | "creationSource"> | null;
+  readonly childShell: SubagentStopShell | null;
   readonly active: boolean;
 }): OverviewSubagentStopTarget | null {
-  if (input.subagent !== null) {
-    const projectedTarget = resolveSubagentStopTarget(input.subagent);
-    if (projectedTarget !== null) return projectedTarget;
-    if (input.subagent.origin === "provider_native") return null;
+  const { subagent, childShell, childThreadId } = input;
+  const projected = subagent === null ? null : resolveSubagentStopTarget(subagent);
+  if (subagent?.origin === "provider_native" || subagent?.workflow !== undefined) return projected;
+  if (childThreadId === null || !input.active) return projected;
+  const pending = subagent?.status === "pending" ? subagent.queuedChildRunId : undefined;
+  if (pending === undefined && (childShell === null || sideThreadKindOf(childShell) !== "subagent"))
+    return projected;
+  // A finished shell still names its last run. An orphaned follow-up must only
+  // clear the parent task, never issue a Stop for that earlier run.
+  const hasWork =
+    childShell?.activityRunStatus != null ||
+    childShell?.status === "queued" ||
+    childShell?.status === "running" ||
+    (childShell?.pendingBackgroundTasks?.length ?? 0) > 0 ||
+    (childShell?.runningSubagentCount ?? 0) > 0;
+  const runId =
+    pending ??
+    (subagent?.status === "pending" && childShell?.status === "queued"
+      ? childShell.latestRunId
+      : childShell?.activeRunId) ??
+    (hasWork ? childShell?.latestRunId : null);
+  const ownerThreadId =
+    subagent?.threadId ?? (childShell === null ? null : displayParentThreadId(childShell));
+  if (runId == null || ownerThreadId === null) {
+    // Keep the old shell-only action available on servers without guarded Stop.
+    return (
+      projected ?? { kind: "thread", input: { threadId: childThreadId, subagentTarget: null } }
+    );
   }
-  if (
-    input.active &&
-    input.childThreadId !== null &&
-    input.childShell !== null &&
-    sideThreadKindOf(input.childShell) === "subagent"
-  ) {
-    return { kind: "thread", input: { threadId: input.childThreadId } };
-  }
-  return null;
+  return {
+    kind: "thread",
+    input: {
+      threadId: childThreadId,
+      subagentTarget: {
+        ownerThreadId,
+        runId,
+        // An ended row can display a newer, directly prompted run from the shell.
+        ...(projected === null ? {} : { subagentId: projected.input.subagentId }),
+      },
+    },
+  };
 }
 
 export interface ThreadSubagentOverviewRow {

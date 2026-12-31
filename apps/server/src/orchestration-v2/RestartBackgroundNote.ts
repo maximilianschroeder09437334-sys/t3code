@@ -491,7 +491,7 @@ export function parentJoinedFollowup(
   );
 }
 
-/** A follow-up task's runs: those tagged with it, and the untagged wakes for subagents they started. */
+/** Tagged runs and the untagged wakes they started. Omit the id for all follow-ups. */
 export function delegatedTaskRuns(
   projection: {
     readonly runs: ReadonlyArray<OrchestrationV2Run>;
@@ -499,10 +499,14 @@ export function delegatedTaskRuns(
       Pick<OrchestrationV2ConversationMessage, "runId" | "delegatedCompletion">
     >;
   },
-  taskId: NodeId,
+  taskId?: NodeId,
 ): ReadonlyArray<OrchestrationV2Run> {
   const owned = new Set(
-    projection.runs.filter((run) => run.delegatedTaskId === taskId).map((run) => run.id),
+    projection.runs
+      .filter((run) =>
+        taskId === undefined ? run.delegatedTaskId !== undefined : run.delegatedTaskId === taskId,
+      )
+      .map((run) => run.id),
   );
   const untagged = new Set(
     projection.runs.filter((run) => run.delegatedTaskId === undefined).map((run) => run.id),

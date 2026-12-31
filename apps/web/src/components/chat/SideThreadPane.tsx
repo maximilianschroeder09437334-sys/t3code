@@ -8,6 +8,7 @@ import {
   normalizeSubagentStatus,
   reconcileProjectedSubagentWithShell,
 } from "@t3tools/client-runtime/state/thread-subagents";
+import { resolveActiveThreadRun } from "@t3tools/client-runtime/state/thread-workflows";
 import {
   isAtomCommandInterrupted,
   settlePromise,
@@ -306,7 +307,16 @@ export default function SideThreadPane(props: {
     : resolvePanelSubagentStopTarget({
         subagent: matchedSubagent,
         childThreadId: threadId,
-        childThread: threadMeta,
+        childThread:
+          shell?.source ??
+          (projection
+            ? {
+                ...projection.thread,
+                status: projection.runs.at(-1)?.status ?? "idle",
+                activeRunId: resolveActiveThreadRun(projection)?.id ?? null,
+                latestRunId: projection.runs.at(-1)?.id ?? null,
+              }
+            : null),
         active: subagentRunning,
         canOperate,
         canOperateWorkflow,

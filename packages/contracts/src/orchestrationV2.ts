@@ -1364,6 +1364,8 @@ export const OrchestrationV2Subagent = Schema.Struct({
   completionDelivery: Schema.optional(OrchestrationV2DelegatedCompletionTaskDelivery),
   // The run whose unfinished task was cancelled, committed with its Stop.
   cancelledRunId: Schema.optional(RunId),
+  /** A pending follow-up may sit behind another task's live turn in the child. */
+  queuedChildRunId: Schema.optional(RunId),
   /**
    * Set when a takeover moved this task's child to a successor's anchor task. `forwards` lists the
    * child runs whose results reached this task afterwards and are owed to the current owner.
@@ -4048,6 +4050,14 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
 ]);
 export type OrchestrationV2DomainEventJson = typeof OrchestrationV2DomainEventJson.Type;
 
+/** A task row names the child run it displayed. A Stop inside the thread has no such limit. */
+const SubagentStopTarget = Schema.Struct({
+  ownerThreadId: ThreadId,
+  runId: RunId,
+  subagentId: Schema.optional(NodeId),
+});
+export type SubagentStopTarget = typeof SubagentStopTarget.Type;
+
 export const OrchestrationV2Command = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("handoff.transfer.reverse"),
@@ -4060,6 +4070,7 @@ export const OrchestrationV2Command = Schema.Union([
     type: Schema.Literal("thread.stop"),
     commandId: CommandId,
     threadId: ThreadId,
+    subagentTarget: Schema.optional(SubagentStopTarget),
     reason: Schema.optional(Schema.String),
     stoppedBy: Schema.optional(OrchestrationV2ThreadReference),
     /**
@@ -4505,6 +4516,8 @@ export const OrchestrationV2Command = Schema.Union([
     threadId: ThreadId,
     runId: RunId,
     subagentId: NodeId,
+    /** The row had no child run to stop. Refuse if the task actually has one. */
+    orphanOnly: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({
     type: Schema.Literal("run.interrupt"),

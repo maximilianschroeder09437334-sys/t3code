@@ -33,6 +33,7 @@ import {
   type OrchestrationV2Command,
   type OrchestrationV2CreationSource,
   type OrchestrationV2GetThreadProjectionInput,
+  type SubagentStopTarget,
   type ThreadGroup,
   type HandoffTransfer,
 } from "@t3tools/contracts/orchestrationV2";
@@ -261,6 +262,7 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
 }
 
 export interface InterruptThreadTurnInput extends ThreadCommandInput {
+  readonly subagentTarget?: SubagentStopTarget | null;
   readonly runId?: RunId;
   readonly subagentId?: NodeId;
   readonly turnId?: string;
@@ -1137,43 +1139,74 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
 export const interruptThreadTurn = Effect.fn("EnvironmentCommands.interruptThreadTurn")(function* (
   input: InterruptThreadTurnInput,
 ) {
+  const { subagentTarget } = input;
   let threadId = input.threadId;
-  if (input.subagentId !== undefined) {
-    const projection = yield* getProjection(input.threadId, {
-      fields: ["subagents"],
-      subagentId: input.subagentId,
+  const subagentId = input.subagentId ?? subagentTarget?.subagentId;
+  const capabilities =
+    subagentTarget !== undefined || subagentId !== undefined
+      ? (yield* getInitialServerConfig()).environment.capabilities
+      : undefined;
+  const unavailable = Effect.gen(function* () {
+    const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+    return yield* new EnvironmentRpcUnavailableError({
+      environmentId: supervisor.target.environmentId,
+      ...translatableMessage(msg`Could not stop agent`),
     });
-    const subagent = projection.subagents.find((agent) => agent.id === input.subagentId);
-    if (subagent?.origin === "app_owned" && subagent.childThreadId !== null) {
-      // The parent ends the task even when its child lost track of it. Older
-      // servers reject this for app-owned tasks, so the child stop below still runs.
+  });
+  if (capabilities?.guardedSubagentStop === true && subagentTarget !== undefined) {
+    if (subagentTarget === null) return yield* unavailable;
+    return yield* dispatch({
+      type: "thread.stop",
+      commandId: yield* allocateCommandId(input),
+      threadId,
+      subagentTarget,
+    });
+  }
+  if (subagentId !== undefined) {
+    const owner = subagentTarget?.ownerThreadId ?? input.threadId;
+    const projection = yield* getProjection(owner, {
+      fields: ["subagents"],
+      subagentId,
+    });
+    const subagent = projection.subagents.find((agent) => agent.id === subagentId);
+    if (
+      capabilities?.guardedSubagentStop !== true &&
+      subagent?.origin === "app_owned" &&
+      subagent.childThreadId !== null
+    ) {
+      // .69 acknowledges a bound parent task without stopping its child.
       if (subagent.runId !== null) {
         yield* dispatch({
           type: "subagent.stop",
           commandId: yield* allocateCommandId({}),
-          threadId: input.threadId,
+          threadId: owner,
           runId: subagent.runId,
-          subagentId: subagent.id,
+          subagentId,
         }).pipe(Effect.ignore);
       }
       threadId = subagent.childThreadId;
     } else {
-      if (subagent?.runId == null) return { sequence: 0 };
+      if (subagent?.runId == null) {
+        if (capabilities?.guardedSubagentStop === true) return yield* unavailable;
+        return { sequence: 0 };
+      }
       return yield* dispatch({
         type: "subagent.stop",
         commandId: yield* allocateCommandId(input),
-        threadId: input.threadId,
+        threadId: owner,
         runId: subagent.runId,
-        subagentId: subagent.id,
+        subagentId,
+        ...(capabilities?.guardedSubagentStop === true && subagent.origin === "app_owned"
+          ? { orphanOnly: true }
+          : {}),
       });
     }
   }
-  // A run named by the caller belongs to the parent, not the rerouted child.
   let runId =
-    threadId === input.threadId ? (input.runId ?? (input.turnId as RunId | undefined)) : undefined;
+    subagentId === undefined ? (input.runId ?? (input.turnId as RunId | undefined)) : undefined;
   if (runId === undefined) {
-    const config = yield* getInitialServerConfig();
-    if (config.environment.capabilities.threadStop === true) {
+    const supported = capabilities ?? (yield* getInitialServerConfig()).environment.capabilities;
+    if (supported.threadStop === true) {
       // A paginated projection can omit commands still running from earlier turns.
       return yield* dispatch({
         type: "thread.stop",
@@ -1181,8 +1214,6 @@ export const interruptThreadTurn = Effect.fn("EnvironmentCommands.interruptThrea
         threadId,
       });
     }
-  }
-  if (runId === undefined) {
     const projection = yield* getProjection(threadId, {
       fields: ["runs", "providerThreads", "turnItems"],
     });

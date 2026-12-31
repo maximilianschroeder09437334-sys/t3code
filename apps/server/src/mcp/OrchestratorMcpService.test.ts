@@ -1269,12 +1269,12 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService", (it) => {
           });
           assert.deepEqual(result, { taskId, status: "cancelled" });
           const commands = yield* Ref.get(dispatched);
-          // A child whose run finished can still run another turn's work, so it is stopped too.
+          // A finished child may already have started unrelated work.
           assert.deepEqual(
             commands.flatMap((command) =>
               command.type === "thread.stop" ? [command.threadId] : [],
             ),
-            childState === "a finished run" ? [childThreadId] : [],
+            [],
           );
           const stop = commands.find((command) => command.type === "subagent.stop");
           if (stop?.type !== "subagent.stop") return;

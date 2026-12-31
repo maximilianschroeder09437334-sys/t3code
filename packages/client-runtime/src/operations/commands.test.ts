@@ -103,6 +103,7 @@ const makeSupervisor = Effect.fn("TestEnvironmentCommands.makeSupervisor")(funct
   readonly projectionRequests?: ThreadId[];
   readonly projectionInputs?: OrchestrationV2GetThreadProjectionInput[];
   readonly advertiseThreadStop?: boolean;
+  readonly advertiseGuardedStop?: boolean;
   readonly advertiseComposerRedirect?: boolean;
 }) {
   const client = {
@@ -153,6 +154,7 @@ const makeSupervisor = Effect.fn("TestEnvironmentCommands.makeSupervisor")(funct
         capabilities: {
           repositoryIdentity: true,
           ...(input.advertiseThreadStop === true ? { threadStop: true } : {}),
+          ...(input.advertiseGuardedStop === true ? { guardedSubagentStop: true } : {}),
           ...(input.advertiseComposerRedirect === true ? { composerRedirect: true } : {}),
         },
       },
@@ -1218,43 +1220,45 @@ describe("V2 environment commands", () => {
   );
 
   it.effect(
-    "an app-owned subagent stop asks the parent to clear an orphan, then stops the child",
+    "uses orphan-only Stop on a new server and both .69 commands even with a partial list",
     () =>
       Effect.gen(function* () {
         const subagentId = NodeId.make("app-owned-subagent");
         const runId = RunId.make("parent-run");
         const childThreadId = ThreadId.make("app-owned-child-thread");
         const commands: OrchestrationV2Command[] = [];
+        const projection: OrchestrationV2ThreadProjection = {
+          ...v2Projection,
+          subagents: [
+            {
+              id: subagentId,
+              threadId: v2ThreadId,
+              runId,
+              parentNodeId: NodeId.make("owner-node"),
+              origin: "app_owned",
+              createdBy: "agent",
+              driver: ProviderDriverKind.make("codex"),
+              providerInstanceId: ProviderInstanceId.make("codex"),
+              providerThreadId: null,
+              childThreadId,
+              nativeTaskRef: null,
+              prompt: "Work",
+              title: null,
+              model: null,
+              result: null,
+              status: "running",
+              startedAt: v2Now,
+              completedAt: null,
+              updatedAt: v2Now,
+            },
+          ],
+        };
         const supervisor = yield* makeSupervisor({
           commands,
           projects: [],
+          projection,
           advertiseThreadStop: true,
-          projection: {
-            ...v2Projection,
-            subagents: [
-              {
-                id: subagentId,
-                threadId: v2ThreadId,
-                runId,
-                parentNodeId: NodeId.make("owner-node"),
-                origin: "app_owned",
-                createdBy: "agent",
-                driver: ProviderDriverKind.make("codex"),
-                providerInstanceId: ProviderInstanceId.make("codex"),
-                providerThreadId: null,
-                childThreadId,
-                nativeTaskRef: null,
-                prompt: "Work",
-                title: null,
-                model: null,
-                result: null,
-                status: "running",
-                startedAt: v2Now,
-                completedAt: null,
-                updatedAt: v2Now,
-              },
-            ],
-          },
+          advertiseGuardedStop: true,
         });
         yield* interruptThreadTurn({
           commandId: CommandId.make("lineage-stop"),
@@ -1266,13 +1270,119 @@ describe("V2 environment commands", () => {
         expect(commands).toEqual([
           {
             type: "subagent.stop",
-            commandId: expect.any(String),
+            commandId: "lineage-stop",
             threadId: v2ThreadId,
             runId,
             subagentId,
+            orphanOnly: true,
           },
-          { type: "thread.stop", commandId: "lineage-stop", threadId: childThreadId },
         ]);
+        for (const row of [
+          { threadId: v2ThreadId, subagentId },
+          {
+            threadId: childThreadId,
+            subagentTarget: { ownerThreadId: v2ThreadId, subagentId, runId: RunId.make("child") },
+          },
+        ]) {
+          const legacyCommands: OrchestrationV2Command[] = [];
+          const legacy = yield* makeSupervisor({
+            commands: legacyCommands,
+            projects: [],
+            projection,
+            advertiseThreadStop: true,
+          });
+          const commandId = CommandId.make("legacy-stop");
+          const receipt = yield* interruptThreadTurn({ ...row, commandId }).pipe(
+            Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, legacy),
+          );
+          expect(receipt.sequence).toBe(2);
+          expect(legacyCommands).toEqual([
+            {
+              type: "subagent.stop",
+              commandId: expect.any(String),
+              threadId: v2ThreadId,
+              runId,
+              subagentId,
+            },
+            { type: "thread.stop", commandId, threadId: childThreadId },
+          ]);
+        }
+      }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect(
+    "sends the displayed task and child run in one Stop without looking them up again",
+    () =>
+      Effect.gen(function* () {
+        const commands: OrchestrationV2Command[] = [];
+        const projectionRequests: ThreadId[] = [];
+        const supervisor = yield* makeSupervisor({
+          commands,
+          projects: [],
+          advertiseThreadStop: true,
+          advertiseGuardedStop: true,
+          projectionRequests,
+        });
+        const input = {
+          commandId: CommandId.make("stop-displayed"),
+          threadId: ThreadId.make("child"),
+          subagentTarget: {
+            ownerThreadId: v2ThreadId,
+            subagentId: NodeId.make("moved"),
+            runId: RunId.make("child-run"),
+          },
+        };
+        yield* interruptThreadTurn(input).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        );
+        expect(projectionRequests).toEqual([]);
+        expect(commands).toEqual([{ type: "thread.stop", ...input }]);
+        const session = Option.getOrThrow(yield* SubscriptionRef.get(supervisor.session));
+        const refused: OrchestrationV2Command[] = [];
+        const client = {
+          ...session.client,
+          [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command: OrchestrationV2Command) =>
+            Effect.gen(function* () {
+              refused.push(command);
+              return yield* new RpcClientError.RpcClientError({
+                reason: new RpcClientError.RpcClientDefect({
+                  message: "The agent moved",
+                  cause: new Error("The agent moved"),
+                }),
+              });
+            }),
+        } as unknown as WsRpcProtocolClient;
+        yield* SubscriptionRef.set(supervisor.session, Option.some({ ...session, client }));
+        const result = yield* interruptThreadTurn(input).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.exit,
+        );
+        expect(Exit.isFailure(result)).toBe(true);
+        expect(refused).toEqual([{ type: "thread.stop", ...input }]);
+        const legacy = yield* makeSupervisor({
+          commands,
+          projects: [],
+          projectionRequests,
+          advertiseThreadStop: true,
+        });
+        yield* interruptThreadTurn({
+          ...input,
+          subagentTarget: { ownerThreadId: v2ThreadId, runId: input.subagentTarget.runId },
+        }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, legacy));
+        expect(projectionRequests).toEqual([]);
+        expect(commands[1]).toEqual({
+          type: "thread.stop",
+          commandId: input.commandId,
+          threadId: input.threadId,
+        });
+        yield* interruptThreadTurn({ threadId: input.threadId, subagentTarget: null }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, legacy),
+        );
+        expect(commands[2]).toEqual({
+          type: "thread.stop",
+          commandId: expect.any(String),
+          threadId: input.threadId,
+        });
       }).pipe(Effect.provide(layerTestRandom)),
   );
 

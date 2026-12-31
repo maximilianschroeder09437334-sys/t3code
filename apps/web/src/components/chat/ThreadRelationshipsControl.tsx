@@ -26,7 +26,10 @@ import {
   type ThreadRelationshipEdge,
   type ThreadRelationshipWalkRow,
 } from "@t3tools/client-runtime/state/thread-relationships";
-import { isPreferredRemoteSubagent } from "@t3tools/client-runtime/state/thread-subagents";
+import {
+  isPreferredRemoteSubagent,
+  resolveOverviewSubagentStopTarget,
+} from "@t3tools/client-runtime/state/thread-subagents";
 import {
   canDetachThreadProviderSession,
   resolveLatestMergeBackRun,
@@ -923,13 +926,28 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
 
   const stopSubagent = async (
     childThreadId: ThreadId,
-    agent: Pick<OrchestrationV2Subagent, "id" | "threadId">,
+    subagentId: NodeId,
+    childShell: OrchestrationV2ThreadShell | null,
   ) => {
     if (stoppingId !== null) return;
+    const target = resolveOverviewSubagentStopTarget({
+      subagent: projected.find((entry) => entry.id === subagentId) ?? null,
+      childThreadId,
+      childShell,
+      active: true,
+    });
+    if (target === null) {
+      toastManager.add({ type: "error", title: gt`Could not stop subagent` });
+      return;
+    }
     setStoppingId(childThreadId);
     const result = await interruptTurn({
       environmentId: props.environmentId,
-      input: { threadId: agent.threadId, subagentId: agent.id },
+      // This panel also used the parent command for an ended row revived by its shell.
+      input:
+        target.kind === "thread" && target.input.subagentTarget === null
+          ? { threadId: props.threadId, subagentId, subagentTarget: null }
+          : { ...target.input, subagentId },
     });
     setStoppingId(null);
     if (result._tag === "Failure") {
@@ -1201,7 +1219,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
                   tone="destructive"
                   aria-label={gt`Stop subagent ${{ threadTitle }}`}
                   disabled={stoppingId !== null}
-                  onClick={() => void stopSubagent(threadId, agent)}
+                  onClick={() => void stopSubagent(threadId, agent.id, childThread)}
                 />
               }
               label={

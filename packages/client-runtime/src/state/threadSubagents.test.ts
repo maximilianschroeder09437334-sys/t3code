@@ -14,6 +14,7 @@ import {
   hasAnyThreadSubagents,
   hasSettledDelegatedChild,
   partitionProjectionSubagents,
+  resolveOverviewSubagentStopTarget,
   resolveSubagentPillSegment,
   resolveSubagentStopTarget,
 } from "./threadSubagents.ts";
@@ -325,8 +326,80 @@ const stopAgent = {
 };
 
 describe("resolveSubagentStopTarget", () => {
+  it("pins projected and shell-only rows to the displayed owner and active run", () => {
+    const activeRunId = RunId.make("active");
+    const childShell = {
+      lineage: {
+        rootThreadId: stopAgent.threadId,
+        parentThreadId: ThreadId.make("former"),
+        relationshipToParent: "subagent",
+      },
+      ownerThreadId: stopAgent.threadId,
+      activeRunId,
+      latestRunId: RunId.make("queued"),
+      creationSource: "mcp",
+    } as const;
+    for (const projected of [subagent(stopAgent), null]) {
+      const target = resolveOverviewSubagentStopTarget({
+        subagent: projected,
+        childThreadId: stopAgent.childThreadId,
+        childShell,
+        active: true,
+      });
+      expect(target).toEqual({
+        kind: "thread",
+        input: {
+          threadId: stopAgent.childThreadId,
+          subagentTarget: {
+            ownerThreadId: stopAgent.threadId,
+            runId: activeRunId,
+            ...(projected === null ? {} : { subagentId: stopAgent.id }),
+          },
+        },
+      });
+    }
+    expect(
+      resolveOverviewSubagentStopTarget({
+        subagent: subagent(stopAgent),
+        childThreadId: stopAgent.childThreadId,
+        childShell: { ...childShell, activeRunId: null, status: "idle" },
+        active: true,
+      }),
+    ).toEqual(resolveSubagentStopTarget(stopAgent));
+    const queued = RunId.make("pending-followup");
+    const queuedShell = { ...childShell, activeRunId: null, status: "queued" as const };
+    expect(
+      resolveOverviewSubagentStopTarget({
+        subagent: null,
+        childThreadId: stopAgent.childThreadId,
+        childShell: queuedShell,
+        active: true,
+      })?.input,
+    ).toEqual({
+      threadId: stopAgent.childThreadId,
+      subagentTarget: { ownerThreadId: stopAgent.threadId, runId: childShell.latestRunId },
+    });
+    for (const shell of [null, childShell, { ...childShell, activeRunId: null }]) {
+      expect(
+        resolveOverviewSubagentStopTarget({
+          subagent: subagent({ ...stopAgent, status: "pending", queuedChildRunId: queued }),
+          childThreadId: stopAgent.childThreadId,
+          childShell: shell,
+          active: true,
+        })?.input,
+      ).toEqual({
+        threadId: stopAgent.childThreadId,
+        subagentTarget: {
+          ownerThreadId: stopAgent.threadId,
+          subagentId: stopAgent.id,
+          runId: queued,
+        },
+      });
+    }
+  });
+
   it.each(["pending", "running", "waiting"] as const)(
-    "stops the parent task and child of an app-owned %s agent",
+    "targets the parent when an app-owned %s agent has no child run to display",
     (status) => {
       expect(resolveSubagentStopTarget({ ...stopAgent, status })).toEqual({
         kind: "subagent",
