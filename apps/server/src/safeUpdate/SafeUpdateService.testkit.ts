@@ -20,6 +20,7 @@ export const layerNoUpdate = (
     enqueue: () => noUpdate,
     readyBuild: Effect.succeedNone,
     installReady: noUpdate,
+    cancelQueued: () => noUpdate,
     reportEta: () => noUpdate,
     step: Effect.succeedNone,
     statusChanges: Stream.empty,

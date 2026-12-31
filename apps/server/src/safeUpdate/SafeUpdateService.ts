@@ -116,6 +116,8 @@ export class SafeUpdateService extends Context.Service<
       },
       Intent.SafeUpdateError
     >;
+    /** Cancels only the named update while this server still owns it, before handoff. */
+    readonly cancelQueued: (intentId: string) => Effect.Effect<void, Intent.SafeUpdateError>;
     readonly reportEta: (input: SafeUpdateEtaInput) => Effect.Effect<
       {
         readonly intentId: string;
@@ -760,6 +762,8 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     // Always release: after a restart the in-memory hold flag is gone, but runs held
     // before the restart are still parked and must resume.
     yield* releaseHold(intent);
+    // A failed journal write must never tell threads the update was cancelled while it can still go.
+    const final = yield* persist({ ...intent, phase: "cancelled", endReason: reason }, now);
     for (const thread of intent.threads) {
       if (thread.threadId === intent.issuingThreadId) {
         yield* send(
@@ -778,7 +782,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         );
       }
     }
-    return yield* persist({ ...intent, phase: "cancelled", endReason: reason }, now);
+    return final;
   });
 
   /**
@@ -1555,6 +1559,36 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     ),
   );
 
+  const cancelQueued: SafeUpdateService["Service"]["cancelQueued"] = Effect.fn(
+    "SafeUpdateService.cancelQueued",
+  )(
+    function* (intentId) {
+      // Serialize with step's handoff and enqueue. A delayed request cannot cancel a later build.
+      yield* journalLock.withPermits(1)(
+        Effect.gen(function* () {
+          const pending = yield* provide(Intent.readPending());
+          if (Option.isNone(pending) || pending.value.id !== intentId)
+            return yield* failWith("That update is no longer queued.");
+          const intent = pending.value;
+          if (
+            intent.ownerBoot !== boot ||
+            !Intent.isPreHandoff(intent.phase) ||
+            !(yield* accepting) ||
+            (yield* fs.exists((yield* files(intent.id)).go))
+          )
+            return yield* failWith("This server can no longer cancel that update.");
+          const now = DateTime.toEpochMillis(yield* DateTime.now);
+          const final = yield* cancel(intent, "Cancelled by request before installation.", now);
+          yield* provide(Intent.withWriter((lease) => Intent.archive(final, lease)));
+          yield* publishStatus(final, now);
+        }),
+      );
+    },
+    Effect.mapError((cause) =>
+      isSafeUpdateError(cause) ? cause : failWith("Could not cancel the queued update.", cause),
+    ),
+  );
+
   const reportEta: SafeUpdateService["Service"]["reportEta"] = Effect.fn(
     "SafeUpdateService.reportEta",
   )(
@@ -1731,6 +1765,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     enqueue,
     readyBuild,
     installReady,
+    cancelQueued,
     reportEta,
     step,
     consumePending,
