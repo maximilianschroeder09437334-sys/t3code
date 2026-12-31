@@ -2322,13 +2322,23 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
       }),
     );
 
-    it.effect("accepts commands again as soon as the update is confirmed", () =>
+    it.effect("acknowledges a journal handoff even if the lock stays unreadable", () =>
       Effect.gen(function* () {
         const h = yield* harness([running(ISSUER)]);
         const { intentId, second } = yield* restartUnconfirmed(h);
-        yield* second.service.holdForVerdict;
-        yield* second.service.step;
-        expect(yield* h.exists("ack", intentId)).toBe(true);
+        if (WINDOWS) {
+          const files = yield* h.inServer(Intent.paths(intentId));
+          const watchdog = yield* pausedWatchdog;
+          expect(yield* watchdog.claim(files.watchdogLive)).toBe(true);
+        }
+        yield* h.breakLock;
+        expect(yield* second.service.holdForVerdict).toBe(true);
+        yield* second.service.consumePending;
+        expect(yield* second.service.step).toEqual(Option.some("handed_to_watchdog"));
+        expect(JSON.parse(yield* h.read("ack", intentId))).toEqual({
+          id: intentId,
+          serverVersion: TARGET,
+        });
         yield* Effect.flip(second.service.admitCommand);
         yield* h.writeStatus(intentId, { phase: "done", outcome: "installed" });
         expect(yield* second.service.step).toEqual(Option.some("resuming"));
@@ -2351,21 +2361,37 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
       }),
     );
 
-    it.effect("accepts commands again at the bound when nothing about the update is readable", () =>
+    it.effect("ends the identity wait on the first poll after the lock disappears", () =>
       Effect.gen(function* () {
         const h = yield* harness([running(ISSUER)]);
-        const { intentId } = yield* restartUnconfirmed(h);
-        yield* h.breakStatus(intentId);
-        yield* h.breakIntent;
+        const { second } = yield* restartUnconfirmed(h);
+        yield* h.dropIntent;
+        yield* h.breakLock;
+        expect(yield* second.service.holdForVerdict).toBe(true);
+        yield* Effect.flip(second.service.admitCommand);
+        yield* h.unlock;
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* second.service.awaitVerdict;
+        yield* second.service.admitCommand;
+      }),
+    );
+
+    it.effect("falls back after 30 seconds with an unreadable old lock and no journal", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        yield* restartUnconfirmed(h);
+        yield* h.dropIntent;
         yield* h.breakLock;
         yield* h.ageLock;
         yield* TestClock.adjust(Duration.hours(2));
         const fs = yield* FileSystem.FileSystem;
         const { lock } = yield* h.inServer(Intent.paths());
+        const stale = yield* fs.stat(lock);
         let reads = 0;
         const { service } = yield* h.boot(TARGET).pipe(
           Effect.provideService(FileSystem.FileSystem, {
             ...fs,
+            stat: (file) => (file === lock ? Effect.succeed(stale) : fs.stat(file)),
             readFileString: (file, options) => {
               if (file !== lock) return fs.readFileString(file, options);
               reads++;
@@ -2373,12 +2399,36 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
             },
           }),
         );
-        expect(yield* service.holdForVerdict).toBe(true);
-        yield* TestClock.adjust(Duration.seconds(UNKNOWN_WINDOW_SECONDS - 1));
+        const warnings: string[] = [];
+        const logger = Logger.make(({ message }) => {
+          if (String(message).includes("lock remained unidentified"))
+            warnings.push(String(message));
+        });
+        expect(yield* service.holdForVerdict.pipe(Effect.provide(Logger.layer([logger])))).toBe(
+          true,
+        );
+        yield* TestClock.adjust(Duration.seconds(29));
         yield* Effect.flip(service.admitCommand);
-        yield* whileClockRuns(service.awaitVerdict);
+        expect(warnings).toHaveLength(0);
+        yield* TestClock.adjust(Duration.seconds(1));
         yield* service.admitCommand;
-        expect(reads).toBe(1 + UNKNOWN_WINDOW_SECONDS);
+        expect(reads).toBe(31);
+        expect(warnings).toHaveLength(1);
+      }),
+    );
+
+    it.effect("still respects a fresh lock after the identity wait when all reads fail", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { intentId, second } = yield* restartUnconfirmed(h);
+        yield* h.breakStatus(intentId);
+        yield* h.breakIntent;
+        yield* h.breakLock;
+        expect(yield* second.service.holdForVerdict).toBe(true);
+        yield* TestClock.adjust(Duration.seconds(UNKNOWN_WINDOW_SECONDS - 1));
+        yield* Effect.flip(second.service.admitCommand);
+        yield* whileClockRuns(second.service.awaitVerdict);
+        yield* second.service.admitCommand;
       }),
     );
 
