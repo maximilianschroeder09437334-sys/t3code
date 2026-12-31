@@ -10,8 +10,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 const script = NodePath.join(import.meta.dirname, "keepalive.ps1");
 
-/** keepalive.ps1 -Status against a throwaway T3 home and an empty install dir. */
-const held = (markers: ReadonlyArray<string>, setup = "") => {
+/** Load the real functions without starting the task or a desktop. */
+const probe = (markers: ReadonlyArray<string>, setup = "", inspect = "$result.Held") => {
   const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-keepalive-"));
   try {
     const state = NodePath.join(home, "runtime", "safe-update");
@@ -29,7 +29,8 @@ const held = (markers: ReadonlyArray<string>, setup = "") => {
         `$ErrorActionPreference = 'Stop'
          $state = ${quote(state)}
          ${setup}
-         (& ${quote(script)} -Status -InstallDir ${quote(home)} -T3Home ${quote(home)}).Held`,
+         $result = . ${quote(script)} -Status -InstallDir ${quote(home)} -T3Home ${quote(home)}
+         ${inspect}`,
       ],
       { encoding: "utf8", windowsHide: true },
     );
@@ -53,14 +54,60 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")(
       const live = `${stale}
         $handle = [IO.File]::Open((Join-Path $dir.FullName 'watchdog.live'), 'CreateNew', 'Write', 'Read')
       `;
-      expect(held([], stale)).toBe("True");
-      expect(held([], live)).toBe("True");
-      expect(held([], `${live} $handle.Dispose()`)).toBe("False");
+      expect(probe([], stale)).toBe("True");
+      expect(probe([], live)).toBe("True");
+      expect(probe([], `${live} $handle.Dispose()`)).toBe("False");
+    });
+
+    it("restores only a lone save-point fence after the watchdog dies, never a rollback", () => {
+      const results = probe(
+        [],
+        "",
+        `
+        $exePath = Join-Path $InstallDir 'T3 Code.exe'
+        $fence = "$exePath.t3fence"
+        $dir = Join-Path $state 'u1'
+        [void][IO.Directory]::CreateDirectory($dir)
+        [IO.File]::WriteAllText($fence, 'original')
+        [IO.File]::WriteAllText((Join-Path $state 'updating.lock'), '{"id":"u1"}')
+        $plan = @{ id = 'u1'; installDir = $InstallDir } | ConvertTo-Json
+        [IO.File]::WriteAllText((Join-Path $dir 'plan.json'), $plan)
+        $statusFile = Join-Path $dir 'status.json'
+        $saving = '{"id":"u1","phase":"waiting_for_exit","outcome":"pending"}'
+        [IO.File]::WriteAllText($statusFile, $saving)
+        function Assert-Fenced {
+          Restore-SavePointExe
+          if (-not (Test-Path -LiteralPath $fence)) { throw 'Restored too early' }
+        }
+        Assert-Fenced
+        $handle = [IO.File]::Open((Join-Path $dir 'watchdog.live'), 'CreateNew', 'Write', 'Read')
+        Assert-Fenced
+        $handle.Dispose()
+        foreach ($marker in @('rollback-failed.json', 'keepalive.paused', 'u1/rollback.claim')) {
+          $file = Join-Path $state $marker
+          [IO.File]::WriteAllText($file, '')
+          Assert-Fenced
+          [IO.File]::Delete($file)
+        }
+        [IO.File]::WriteAllText($statusFile, $saving.Replace('waiting_for_exit', 'installing'))
+        Assert-Fenced
+        [IO.File]::WriteAllText($statusFile, 'broken')
+        Assert-Fenced
+        [IO.File]::WriteAllText($statusFile, $saving)
+        $extra = Join-Path $InstallDir 'T3 Code 2.exe.t3fence'
+        [IO.File]::WriteAllText($extra, '')
+        Assert-Fenced
+        [IO.File]::Delete($extra)
+        Restore-SavePointExe
+        [IO.File]::ReadAllText($exePath)
+      `,
+      );
+      expect(results).toBe("original");
     });
 
     it("never relaunches T3 after a failed rollback, however old the update lock is", () => {
-      expect(held([])).toBe("False");
-      expect(held(["rollback-failed.json"])).toBe("True");
+      expect(probe([])).toBe("False");
+      expect(probe(["rollback-failed.json"])).toBe("True");
     });
   },
 );
