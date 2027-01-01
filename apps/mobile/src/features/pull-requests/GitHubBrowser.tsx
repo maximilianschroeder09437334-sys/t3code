@@ -618,13 +618,17 @@ function LoadingRows() {
 }
 
 export function GitHubBrowser({
+  selected,
+  onSelect,
   onPullRequests,
 }: {
+  /** The chosen server. The screen keeps it, so a visit to the pull requests does not reset it. */
+  selected: EnvironmentId | null;
+  onSelect: (environmentId: EnvironmentId | null) => void;
   onPullRequests: (environmentId: EnvironmentId | null, project?: GitHubProject) => void;
 }) {
   const gt = useGT();
   const { environments } = useWorkspaceState();
-  const [selected, setSelected] = useState<EnvironmentId | null>(null);
   const active = environments.find((e) => e.environmentId === selected) ?? environments[0];
   const workspace = useWorkspaceTabControls()!;
   const top = useContentTopInset();
@@ -659,7 +663,7 @@ export function GitHubBrowser({
             }))}
             onPressAction={({ nativeEvent }) => {
               workspace.cancelSearch("pullRequests");
-              setSelected(
+              onSelect(
                 environments.find((e) => e.environmentId === nativeEvent.event)?.environmentId ??
                   null,
               );

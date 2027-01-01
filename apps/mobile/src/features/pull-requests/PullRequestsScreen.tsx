@@ -1,4 +1,5 @@
 import { cn } from "../../lib/cn";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { GitHubBrowser } from "./GitHubBrowser";
 import { GitHubChip, GitHubPageTop, GitHubStartChips } from "./GitHubPageTop";
 import { usePaneRole } from "../../components/ui/Pane";
@@ -114,6 +115,7 @@ export function PullRequestsScreen(props: ScreenProps = {}) {
   const [mode, setMode] = useState<"repos" | "pulls">(() =>
     props.selectedPullRequestKey || primaryColumn?.selectedPullRequestKey ? "pulls" : "repos",
   );
+  const [server, setServer] = useState<EnvironmentId | null>(null);
   const listControls = usePullRequestListControls();
   const open = (next: "repos" | "pulls") => {
     workspace.cancelSearch("pullRequests");
@@ -123,6 +125,8 @@ export function PullRequestsScreen(props: ScreenProps = {}) {
   const list = (
     <View className={props.sidebar ? "flex-1 bg-drawer" : "flex-1 bg-screen"}>
       <GitHubBrowser
+        selected={server}
+        onSelect={setServer}
         onPullRequests={(environmentId, project) => {
           if (project && environmentId) {
             listControls.setEnvironmentId(environmentId);
