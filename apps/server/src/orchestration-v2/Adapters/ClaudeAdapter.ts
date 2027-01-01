@@ -6603,6 +6603,8 @@ interface ActiveClaudeTurnContext {
   appContextOffered?: ReadonlyMap<string, string> | undefined;
   promptStarted: boolean;
   nativeWakeStarted: boolean;
+  // Claude has begun the reply this continuation carries.
+  nativeWakeReplied: boolean;
   gatedFramesBeforeEcho: number;
   readonly heldRootFrames: Array<SDKMessage>;
   // Steers Claude has not started or echoed yet, by prompt uuid. Claude holds
@@ -9001,6 +9003,30 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           return tasks;
         });
 
+        // A wake turn names the notice it answers only in its result, possibly hours later. Once it
+        // replies, the ended work stops showing as waiting. It stays owed, and is listed again if
+        // the turn settles without answering it. Notices of several runs, or a running Monitor,
+        // leave open which one the turn answers.
+        const heldTasksAnsweredByRunningWake = Effect.fnUntraced(function* (
+          nativeThreadId: string,
+        ) {
+          const answered = new Set<string>();
+          const held = heldTurnNotificationsByNativeThread.get(nativeThreadId);
+          const turn = yield* Ref.get(activeTurn);
+          if (held === undefined || !turn?.nativeWakeReplied) return answered;
+          if (turn.nativeThreadId !== nativeThreadId) return answered;
+          const runIds = new Set<string | undefined>();
+          for (const [taskId, entry] of held) {
+            if (entry.providerTurnId === turn.providerTurnId) continue;
+            answered.add(taskId);
+            runIds.add(entry.runId);
+          }
+          if (runIds.size > 1 || (yield* hasRunningClaudeMonitor(nativeThreadId))) {
+            answered.clear();
+          }
+          return answered;
+        });
+
         const emitProviderThreadRoster = Effect.fnUntraced(function* (input: {
           readonly nativeThreadId: string;
           readonly providerThread: OrchestrationV2ProviderThread;
@@ -9022,6 +9048,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           const owedWakeTasks = input.wakeLost
             ? []
             : yield* owedWakeTasksForNativeThread(input.nativeThreadId);
+          const answeredTaskIds = yield* heldTasksAnsweredByRunningWake(input.nativeThreadId);
           const now = yield* DateTime.now;
           const providerThread: OrchestrationV2ProviderThread = {
             ...input.providerThread,
@@ -9034,7 +9061,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 awaitedTaskIds,
                 userActionTaskIds,
               ),
-              ...owedWakeTasks,
+              ...owedWakeTasks.filter((task) => !answeredTaskIds.has(task.taskId)),
             ],
             ...(goalsByNativeThread.has(input.nativeThreadId)
               ? { goal: goalsByNativeThread.get(input.nativeThreadId) ?? null }
@@ -13651,7 +13678,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 ...(message.run_id === undefined ? {} : { runId: message.run_id }),
               });
             }
-            rosterChanged = removed;
+            // An empty level can take the task off the roster before its notice arrives.
+            rosterChanged = removed || notifiedTask !== undefined;
           }
 
           if (!rosterChanged) {
@@ -15325,10 +15353,17 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               });
             }
             if (wasBackgroundTask) {
+              const replayed = yield* hasOpaqueBackgroundTaskReplayTombstoneOnNativeThread(
+                liveQuery.nativeThreadId,
+                message.task_id,
+              );
               yield* clearOpaqueBackgroundTaskReplayTombstone(
                 liveQuery.nativeThreadId,
                 message.task_id,
               );
+              // This run carries the notice; without a new roster the ended task would show as
+              // waiting until the run settles.
+              if (replayed) yield* emitRosterUpdate(liveQuery.nativeThreadId, context);
             }
           }
 
@@ -16086,6 +16121,14 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             isClaudeRootTurnFrame(message)
           ) {
             context.nativeWakeStarted = true;
+            if (
+              !context.nativeWakeReplied &&
+              (message.type === "assistant" || message.type === "stream_event")
+            ) {
+              context.nativeWakeReplied = true;
+              const answered = yield* heldTasksAnsweredByRunningWake(context.nativeThreadId);
+              if (answered.size > 0) yield* emitRosterUpdate(context.nativeThreadId, context);
+            }
           }
           if (
             context === null ||
@@ -18217,6 +18260,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   : "pending",
               promptStarted: false,
               nativeWakeStarted: false,
+              nativeWakeReplied: false,
               gatedFramesBeforeEcho: 0,
               heldRootFrames: [],
               pendingSteers: new Map(),
