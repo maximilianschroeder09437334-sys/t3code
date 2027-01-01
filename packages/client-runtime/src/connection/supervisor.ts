@@ -2034,7 +2034,8 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         error.reason === "approval-pending" && approvalWaits <= APPROVAL_PENDING_FAST_RETRIES;
       if (!awaitingApproval) backoffFailures += 1;
       // Without a wakeup nothing else marks the app as open.
-      const keepsTryingOffline: boolean = ignoreOffline && isPhoneAppOpen();
+      const keepsTryingOffline: boolean =
+        ignoreOffline && currentIntent.network === "offline" && isPhoneAppOpen();
       const fastRetry = keepsTryingOffline || (yield* Ref.get(foregroundFastRetry));
       // Use the first jittered delay once without resetting the ladder. Even a wake during
       // every failed attempt must leave a full backoff between accelerated retries.
