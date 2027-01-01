@@ -2356,7 +2356,8 @@ const make = Effect.gen(function* () {
       const afterSequence = yield* parentSequence;
       const bound = yield* boundChild;
       const remaining = deadline - (yield* Clock.currentTimeMillis);
-      if (bound !== null && bound !== childThreadId && remaining > 0) {
+      if (bound !== null && bound !== childThreadId) {
+        if (remaining <= 0) return { threadId: bound, run: null, timedOut: true };
         childThreadId = bound;
         continue;
       }
@@ -2411,7 +2412,8 @@ const make = Effect.gen(function* () {
         const left = deadline - (yield* Clock.currentTimeMillis);
         const after = task?.childThreadId ?? null;
         // A rebind that committed while this child's run ended still moves the answer on.
-        if (after !== null && after !== childThreadId && left > 0) {
+        if (after !== null && after !== childThreadId) {
+          if (left <= 0) return { threadId: after, run: null, timedOut: true };
           childThreadId = after;
           break;
         }
@@ -2427,8 +2429,14 @@ const make = Effect.gen(function* () {
           return settled;
         if (rolledBack !== undefined) return { ...settled, resultRun: rolledBack };
         // Still open at the deadline: the task has no answer yet.
-        if (left <= 0 || Option.isNone(yield* taskUpdated(taskSequence, left)))
-          return { threadId: settled.threadId, run: settled.run, timedOut: true };
+        if (left <= 0) return { threadId: childThreadId, run: settled.run, timedOut: true };
+        // The stream timeout can win against a committed handoff. Recheck the binding once.
+        if (Option.isNone(yield* taskUpdated(taskSequence, left))) {
+          const current = yield* boundChild;
+          return current !== null && current !== childThreadId
+            ? { threadId: current, run: null, timedOut: true }
+            : { threadId: childThreadId, run: settled.run, timedOut: true };
+        }
       }
     }
   });

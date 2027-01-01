@@ -59,7 +59,7 @@ import * as RuntimeLayer from "./runtimeLayer.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe, it, vi } from "@effect/vitest";
 import {
   CheckpointId,
   CheckpointScopeId,
@@ -7235,7 +7235,7 @@ it.layer(layerMcpTest)("reading a moved child's result", (it) => {
  * wait and ends the old child. Returns once the wait saw the child settle (the gate's probe) or,
  * on a build without the gate, already answered.
  */
-const lateHandoffWindow = (name: string) =>
+const lateHandoffWindow = (name: string, beforeTaskRead: Effect.Effect<void> = Effect.void) =>
   Effect.gen(function* () {
     const s = yield* setup(name);
     const finalizing = yield* Deferred.make<void>();
@@ -7248,7 +7248,7 @@ const lateHandoffWindow = (name: string) =>
         : Effect.void;
     probe.waitChildSettled = (taskId, child) =>
       taskId === s.taskId && child === s.child
-        ? Deferred.succeed(sawSettled, undefined).pipe(Effect.asVoid)
+        ? Deferred.succeed(sawSettled, undefined).pipe(Effect.andThen(beforeTaskRead))
         : Effect.void;
     const waiting = yield* waitOn(s.predecessor, s.child).pipe(Effect.forkChild);
     yield* replyOnChild(s.child, "old child's final");
@@ -7263,6 +7263,54 @@ const lateHandoffWindow = (name: string) =>
   });
 
 it.layer(layerMcpTest)("delegated child handoff during the old child's finalization", (it) => {
+  it.effect("expiry at the first binding read times out on the successor", () =>
+    Effect.gen(function* () {
+      const s = yield* setup("wait-first-expiry");
+      const successor = (yield* handOff(s.predecessor, s.taskId, s.child, "wait-first-move"))
+        .childThreadId!;
+      assert.notEqual(successor, s.child);
+      yield* endRun(s.child);
+      const management = yield* ThreadManagement.ThreadManagementService;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const sequence = orchestrator.getThreadEventSequence;
+      // The service records its deadline just before reading the parent's cursor.
+      const read = vi
+        .spyOn(orchestrator, "getThreadEventSequence")
+        .mockImplementationOnce((id) =>
+          TestClock.adjust("1 second").pipe(Effect.andThen(sequence(id))),
+        );
+      const result = yield* management
+        .waitForThread({
+          projectId: ProjectId.make("wait-first-expiry-project"),
+          threadId: s.child,
+          followTask: { parentThreadId: s.predecessor, taskId: s.taskId },
+          timeoutMs: 1_000,
+        })
+        .pipe(Effect.ensuring(Effect.sync(() => read.mockRestore())));
+      assert.deepEqual(result, { threadId: successor, run: null, timedOut: true });
+    }),
+  );
+
+  it.effect("expiry after the child settles never returns the old child's result", () =>
+    Effect.gen(function* () {
+      const resume = yield* Deferred.make<void>();
+      const s = yield* lateHandoffWindow("wait-final-expiry", Deferred.await(resume));
+      const successor = (yield* handOff(s.predecessor, s.taskId, s.child, "wait-final-move"))
+        .childThreadId!;
+      yield* s.releaseFinalize;
+      yield* TestClock.adjust("45 seconds");
+      yield* Deferred.succeed(resume, undefined);
+      const result = yield* joinWithin(s.waiting).pipe(Effect.ensuring(Effect.sync(resetProbe)));
+      assert.notEqual(successor, s.child);
+      assert.equal(result.threadId, successor);
+      assert.isTrue(result.timedOut);
+      assert.isNull(result.runId);
+      assert.isUndefined(result.resultRun);
+      assert.isUndefined(result.output);
+      assert.isDefined(result.next);
+    }),
+  );
+
   it.effect(
     "R2b-1a: a handoff after the old child settled, before its result, moves the wait",
     () =>
