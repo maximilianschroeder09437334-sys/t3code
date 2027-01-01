@@ -90,6 +90,7 @@ import {
   STATE_TABS,
 } from "./pullRequestListOptions";
 import { GitHubBrowser } from "./GitHubBrowser";
+import { isGitHubPage } from "./gitHubPlace";
 import { PullRequestsColumn } from "./PullRequestsColumn";
 import { PullRequestListGroups } from "./PullRequestListGroups";
 import { pullRequestPanelReference } from "./usePullRequestDetail";
@@ -101,6 +102,7 @@ import {
   type PullRequestsSearch,
 } from "./usePullRequestListView";
 import { pullRequestGroups, pullRequestListEntryId } from "./pullRequestListGroups.logic";
+import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { PullRequestListEmptyState } from "./PullRequestListEmptyState";
 import { PullRequestListGhost } from "./PullRequestGhosts";
 import { type PullRequestRowTarget } from "./PullRequestRow";
@@ -216,11 +218,7 @@ function usePendingListEntries(
 
 export function PullRequestsPage() {
   const search = useSearch({ from: "/_chat/pull-requests" });
-  return search.browse && !search.selectedUrl && !search.number ? (
-    <GitHubBrowser />
-  ) : (
-    <PullRequestListPage />
-  );
+  return isGitHubPage(search) ? <GitHubBrowser /> : <PullRequestListPage />;
 }
 
 function PullRequestListPage() {
@@ -1190,7 +1188,9 @@ function PullRequestListPage() {
   const rightPanelAvailable = selectedPullRequestSurface !== null;
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   const [maximized, setMaximized] = useState(false);
-  const rightPanelMaximized = rightPanelState.isOpen && maximized;
+  // A phone has no room for the list beside the panel.
+  const isMobileViewport = useMediaQuery("max-sm");
+  const rightPanelMaximized = rightPanelState.isOpen && (maximized || isMobileViewport);
   if (!rightPanelState.isOpen && maximized) setMaximized(false);
   const toggleRightPanelMaximized = () => {
     if (rightPanelState.isOpen) {
@@ -1322,7 +1322,8 @@ function PullRequestListPage() {
     <PullRequestSearchInput
       value={search.q ?? ""}
       label={gt`Search pull requests`}
-      placeholder={gt`Search pull requests, or label:bug`}
+      placeholder={gt`Search or label:bug`}
+      variant="quiet"
       busy={typedQuery.length > 0 && (!querySettled || showingCarried)}
       onChange={(query) => updateListScope({ q: query || undefined })}
       onSubmit={(query) => openPullRequestReference(query) || submitQuery(query)}
@@ -1355,7 +1356,7 @@ function PullRequestListPage() {
       )}
       data-workspace-titlebar-controls
     >
-      {rightPanelState.isOpen ? (
+      {rightPanelState.isOpen && !isMobileViewport ? (
         <RightPanelMaximizeControl
           maximized={rightPanelMaximized}
           onToggle={toggleRightPanelMaximized}
@@ -1414,6 +1415,9 @@ function PullRequestListPage() {
           loadingMore={loadingMore}
           onClearQuery={() => updateListScope({ q: undefined })}
           onLoadMore={loadMore}
+          {...(search.involvement === "all"
+            ? {}
+            : { onShowEveryone: () => updateListScope({ involvement: "all" }) })}
         />
       ) : (
         <PullRequestListGroups
@@ -1506,7 +1510,7 @@ function PullRequestListPage() {
       label={gt`Sort pull requests`}
       triggerIcon={<ArrowDownUpIcon aria-hidden className="size-4" />}
       triggerLabel={gt({ context: "verb, sort a list" })`Sort`}
-      outlined
+      pill
       value={sort}
       options={resolveFilterOptions(SORT_OPTIONS, resolve)}
       onChange={(next) => updateListScope({ sort: next })}
@@ -1571,6 +1575,7 @@ function PullRequestListPage() {
     filtersMenu,
     savedViewsMenu: (
       <SavedViewsMenu
+        pill
         kind={PULL_REQUEST_SAVED_VIEWS}
         preferences={search}
         onApply={(preferences) => updateListScope(pullRequestSavedViewPatch(preferences))}
@@ -1608,6 +1613,12 @@ function PullRequestListPage() {
     rightPanelOpen: rightPanelState.isOpen,
     maximizedAway: rightPanelMaximized,
     listBody,
+    status:
+      firstLoad || !pullRequestsSupported || (listError && shownCount === 0)
+        ? null
+        : listData?.truncated
+          ? gt`${{ count: shownCount }}+ ${{ state: search.state }}`
+          : gt`${{ count: shownCount }} ${{ state: search.state }}`,
     scrollRef,
   };
 

@@ -22,6 +22,7 @@ import type {
 } from "@react-navigation/native-stack";
 import type { ReactNode } from "react";
 
+import { HostScreenFocusedContext, useHostScreenFocused } from "../../lib/backHandler";
 import { useMobileNavigationTheme } from "../../lib/useMobileNavigationTheme";
 
 function ThreadPreviewNavigator({
@@ -84,17 +85,20 @@ export function ThreadPreviewRoute(
   },
 ) {
   const host = useNavigation();
+  const hostFocused = useHostScreenFocused();
   const theme = useMobileNavigationTheme();
   const { environmentId, threadId } = props;
   return (
-    <NavigationIndependentTree>
-      <NavigationContainer theme={theme} onUnhandledAction={host.dispatch}>
-        <Preview.Navigator key={`${environmentId}:${threadId}`}>
-          <Preview.Screen name="Thread" initialParams={{ environmentId, threadId }}>
-            {(screen) => props.children(screen.route)}
-          </Preview.Screen>
-        </Preview.Navigator>
-      </NavigationContainer>
-    </NavigationIndependentTree>
+    <HostScreenFocusedContext value={hostFocused}>
+      <NavigationIndependentTree>
+        <NavigationContainer theme={theme} onUnhandledAction={host.dispatch}>
+          <Preview.Navigator key={`${environmentId}:${threadId}`}>
+            <Preview.Screen name="Thread" initialParams={{ environmentId, threadId }}>
+              {(screen) => props.children(screen.route)}
+            </Preview.Screen>
+          </Preview.Navigator>
+        </NavigationContainer>
+      </NavigationIndependentTree>
+    </HostScreenFocusedContext>
   );
 }

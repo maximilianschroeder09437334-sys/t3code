@@ -35,6 +35,8 @@ export interface GitHubRestInput {
   readonly method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   /** Relative to the API root, including query string. */
   readonly path: string;
+  /** The quota this request spends; `core` for everything but the `graphql` path. */
+  readonly resource?: "core" | "graphql";
   readonly body?: unknown;
   /** Defaults to `application/vnd.github+json`. */
   readonly accept?: string;
@@ -98,19 +100,45 @@ function restErrorMessages(body: string): ReadonlyArray<string> | undefined {
   });
 }
 
-/** Accept 304 only for cache revalidation. */
+const decodeGraphQlErrors = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      errors: Schema.Array(
+        Schema.Struct({
+          type: Schema.optional(Schema.Unknown),
+          message: Schema.optional(Schema.Unknown),
+        }),
+      ),
+    }),
+  ),
+);
+
+/** Accept 304 only for cache revalidation. GraphQL reports refusals and limits with status 200. */
 function classify(input: {
   readonly answer: GitHubRestResponse;
+  readonly resource: "core" | "graphql";
   readonly acceptNotModified: boolean;
 }): GitHubRequestPolicy.GitHubAnswer<GitHubRestResponse> {
   const { status, headers, body } = input.answer;
   const meta = { status, headers };
-  const limit = GitHubRequestPolicy.rateLimitTag({ status, headers, body });
+  const graphqlErrors =
+    input.resource === "graphql"
+      ? Option.getOrUndefined(decodeGraphQlErrors(body))?.errors
+      : undefined;
+  const limit = GitHubRequestPolicy.rateLimitTag({
+    status,
+    headers,
+    body,
+    ...(graphqlErrors === undefined ? {} : { graphqlErrors }),
+  });
   if (limit) return { _tag: limit, ...meta };
   if (status === 401) return { _tag: "Unauthorized", ...meta };
   if (status === 404) return { _tag: "NotFound", ...meta };
   if ((status >= 200 && status < 300) || (status === 304 && input.acceptNotModified)) {
-    return { _tag: "Ok", value: input.answer, ...meta };
+    const withheld = graphqlErrors?.some(
+      ({ type }) => type === "NOT_FOUND" || type === "FORBIDDEN",
+    );
+    return { _tag: "Ok", value: input.answer, ...(withheld ? { withheld } : {}), ...meta };
   }
   return { _tag: "Failed", messages: restErrorMessages(body), ...meta };
 }
@@ -124,6 +152,7 @@ export const make = Effect.gen(function* () {
   const send = Effect.fn("GitHubRest.send")(function* (input: {
     readonly host: string;
     readonly operation: string;
+    readonly resource: "core" | "graphql";
     readonly request: HttpClientRequest.HttpClientRequest;
     readonly maxResponseBytes: number;
     readonly timeout?: Duration.Input | undefined;
@@ -142,8 +171,7 @@ export const make = Effect.gen(function* () {
       {
         host,
         operation: input.operation,
-        // All current paths spend `core`; search would need a different resource.
-        resource: "core",
+        resource: input.resource,
         allowReserve: input.allowReserve,
         timeout: input.timeout,
       },
@@ -177,7 +205,11 @@ export const make = Effect.gen(function* () {
             truncated: collected.truncated,
             invalidUtf8: collected.invalidUtf8,
           };
-          return classify({ answer, acceptNotModified: input.acceptNotModified });
+          return classify({
+            answer,
+            resource: input.resource,
+            acceptNotModified: input.acceptNotModified,
+          });
         }).pipe(
           Effect.scoped,
           Effect.mapError(
@@ -210,6 +242,8 @@ export const make = Effect.gen(function* () {
         send({
           host: input.host,
           operation: input.operation,
+          // Search would need its own resource.
+          resource: input.resource ?? "core",
           request,
           maxResponseBytes: input.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES,
           timeout: input.timeout,

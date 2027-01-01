@@ -145,7 +145,7 @@ export const PullRequestListRow = memo(
             style={props.sidebar ? THREAD_LIST_SIDEBAR_ROW_STYLE : undefined}
             className={cn(
               "flex-row gap-3 overflow-hidden",
-              !props.sidebar && "px-4 active:bg-row-hover",
+              !props.sidebar && "px-3 active:bg-row-hover",
               props.sidebar && "bg-drawer",
               props.sidebar && !props.selected && "active:bg-thread-hover",
               props.selected && "bg-thread-selected",
@@ -161,17 +161,12 @@ export const PullRequestListRow = memo(
                       ? "text-thread-selected"
                       : props.sidebar
                         ? "text-drawer"
-                        : "text-screen"
+                        : "text-card"
                   }
                 />
               ) : null}
             </View>
-            <View
-              className={cn(
-                "min-w-0 flex-1 gap-1",
-                !props.sidebar && "border-b border-border-subtle py-2.5",
-              )}
-            >
+            <View className={cn("min-w-0 flex-1 gap-1", !props.sidebar && "py-2.5")}>
               <View className="flex-row items-center gap-1.5">
                 <PullRequestAvatar actor={item.author} size={16} />
                 <Text className={cn("min-w-0 flex-1 text-xs", mutedForeground)} numberOfLines={1}>

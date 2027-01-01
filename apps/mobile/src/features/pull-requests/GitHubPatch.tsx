@@ -1,7 +1,7 @@
 import { gitHubFilePatch } from "@t3tools/client-runtime/state/source-control";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
-import { View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { RowPressable } from "../../components/ui/RowPressable";
@@ -15,7 +15,10 @@ import { gitHubLinesThatFit, type GitHubPatchHeights } from "./gitHubPage";
 
 const EMPTY_IDS: readonly string[] = [];
 
-/** One changed file of a commit in the app's own diff view, as tall as the lines it may show. */
+/**
+ * One changed file of a commit in the app's own diff view: as tall as the lines it may show, or
+ * without a limit, where it fills its place and scrolls by itself.
+ */
 export function GitHubPatch({
   path,
   patch,
@@ -26,9 +29,9 @@ export function GitHubPatch({
   path: string;
   patch: string;
   /** The drawn lines this patch may take. */
-  lines: number;
-  heights: GitHubPatchHeights;
-  onOpen: (() => void) | undefined;
+  lines?: number;
+  heights?: GitHubPatchHeights;
+  onOpen?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -45,6 +48,10 @@ export function GitHubPatch({
       resolve: messages,
     });
     const rows = parsed.rows.filter((row) => row.kind !== "file" && row.kind !== "hunk");
+    if (lines === undefined) {
+      const all = parsed.rows.filter((row) => row.kind !== "file");
+      return { data: { ...parsed, rows: all }, native: rows.length > 0, cut: false };
+    }
     const fit = gitHubLinesThatFit(
       rows.map((row) => row.content ?? row.text ?? ""),
       lines,
@@ -57,7 +64,7 @@ export function GitHubPatch({
   })();
   // Without the native view, or for a patch it cannot read, the plain text has the same limit.
   const text = patch.split("\n");
-  const plain = text.slice(0, gitHubLinesThatFit(text, lines));
+  const plain = lines === undefined ? text : text.slice(0, gitHubLinesThatFit(text, lines));
   const Diff = native ? NativeDiff : null;
   const bridge = useNativeReviewDiffBridge({
     threadKey: null,
@@ -70,9 +77,31 @@ export function GitHubPatch({
     canHighlight: true,
   });
   const [measured, setMeasured] = useState<{ key: string; height: number } | null>(null);
-  const measureKey = `${heights.page}:${path}:${lines}:${codeWordBreak}:${nativeReviewDiffStyle.rowHeight}`;
+  const measureKey = `${heights?.page}:${path}:${lines}:${codeWordBreak}:${nativeReviewDiffStyle.rowHeight}`;
   // A page that comes back needs its full height at once, or its scroll position is cut short.
-  const height = measured?.key === measureKey ? measured.height : heights.known.get(measureKey);
+  const height = measured?.key === measureKey ? measured.height : heights?.known.get(measureKey);
+  if (lines === undefined) {
+    return Diff ? (
+      <Diff
+        appearanceScheme={themeAppearance}
+        rowHeight={nativeReviewDiffStyle.rowHeight}
+        contentWidth={2800}
+        style={{ flex: 1 }}
+        rowsJson={bridge.rowsJson}
+        themeJson={bridge.themeJson}
+        styleJson={bridge.styleJson}
+        tokensPatchJson={bridge.tokensPatchJson}
+        tokensResetKey={bridge.tokensResetKey}
+        onDebug={bridge.onDebug}
+      />
+    ) : (
+      <ScrollView className="flex-1">
+        <Text selectable className="p-3 font-mono text-xs text-foreground">
+          {patch}
+        </Text>
+      </ScrollView>
+    );
+  }
   return (
     <View className="mb-3 overflow-hidden rounded-lg border border-border-subtle">
       {Diff && data.rows.length > 0 ? (
@@ -98,7 +127,7 @@ export function GitHubPatch({
               const { message, contentHeight } = event.nativeEvent;
               // Without its rows yet, the view reports 0. Taking that would fold the page and scroll it up.
               if (message === "metrics" && typeof contentHeight === "number" && contentHeight > 0) {
-                heights.onMeasure(measureKey, contentHeight);
+                heights?.onMeasure(measureKey, contentHeight);
                 setMeasured((current) =>
                   current?.key === measureKey && current.height === contentHeight
                     ? current

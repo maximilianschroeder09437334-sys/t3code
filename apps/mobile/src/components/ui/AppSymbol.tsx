@@ -1,6 +1,6 @@
-import IconGitBranch from "@tabler/icons-react-native/IconGitBranch";
+import IconGitFork from "@tabler/icons-react-native/IconGitFork";
+import IconBook2 from "@tabler/icons-react-native/IconBook2";
 import IconGitMerge from "@tabler/icons-react-native/IconGitMerge";
-import IconGitCommit from "@tabler/icons-react-native/IconGitCommit";
 import IconGitPullRequestClosed from "@tabler/icons-react-native/IconGitPullRequestClosed";
 import IconGitPullRequestDraft from "@tabler/icons-react-native/IconGitPullRequestDraft";
 import type { SFSymbol } from "expo-symbols";
@@ -11,6 +11,7 @@ import IconRobot from "@tabler/icons-react-native/IconRobot";
 import IconUserExclamation from "@tabler/icons-react-native/IconUserExclamation";
 import { SymbolView as ExpoSymbolView } from "expo-symbols";
 import { withUniwind } from "uniwind";
+import { IconGitBranch, IconGitCommit } from "./GitGlyphs";
 import type { AppSymbolViewProps } from "./AppSymbol.android";
 
 export type { SFSymbol } from "expo-symbols";
@@ -25,6 +26,8 @@ const CUSTOM_ICONS = {
   "git.pull-request.closed": IconGitPullRequestClosed,
   "git.pull-request.draft": IconGitPullRequestDraft,
   "git.commit": IconGitCommit,
+  "git.fork": IconGitFork,
+  "git.repository": IconBook2,
   "git.issue": IconCircleDot,
   robot: IconRobot,
   "user.exclamation": IconUserExclamation,

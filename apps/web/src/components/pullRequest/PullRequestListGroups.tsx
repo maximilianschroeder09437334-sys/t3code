@@ -3,10 +3,10 @@ import type { PullRequestAction } from "@t3tools/contracts/pullRequest";
 import { type EnvironmentPullRequestEntry } from "@t3tools/client-runtime/pull-request-list-merge";
 import { EyeIcon, LayersIcon, PenLineIcon, UsersIcon, type LucideIcon } from "lucide-react";
 import { useMessages } from "gt-react";
-import { Fragment, useDeferredValue, type RefCallback } from "react";
+import { useDeferredValue, type RefCallback } from "react";
 
 import { cn } from "~/lib/utils";
-import { Separator } from "../ui/separator";
+import { GITHUB_CARD_CLASS } from "./GitHubPageTop";
 import {
   pullRequestEntryKey,
   scorePullRequestMatch,
@@ -48,11 +48,12 @@ function PullRequestGroupHeader({
   const resolve = useMessages();
   const Icon = GROUP_ICONS[group.key] ?? LayersIcon;
   return (
-    <div className="flex items-center gap-2 px-3 pb-1 text-xs font-medium text-muted-foreground/70">
-      <Icon aria-hidden className="size-3.5 shrink-0" />
+    <div className="mb-2 flex items-center gap-2 text-sm font-semibold">
+      <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       <h2 className="shrink-0">{resolve(group.label)}</h2>
-      <span className="shrink-0 tabular-nums text-muted-foreground/50">{count}</span>
-      <Separator className="min-w-2 flex-1" />
+      <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">
+        {count}
+      </span>
     </div>
   );
 }
@@ -98,7 +99,7 @@ export function PullRequestListGroups({
   const counts = new Map(groups.map((group) => [group.key, group.entries.length]));
   return (
     <PullRequestSpeedModeProvider>
-      <div className={cn("space-y-3", sweepingKeys.size > 0 && "**:pointer-events-none")}>
+      <div className={cn("space-y-7", sweepingKeys.size > 0 && "**:pointer-events-none")}>
         {shownGroups.map((group) => (
           <div key={group.key}>
             {group.label ? (
@@ -107,13 +108,13 @@ export function PullRequestListGroups({
                 count={counts.get(group.key) ?? group.entries.length}
               />
             ) : null}
-            {group.entries.map((entry, index) => {
-              const entryKey = pullRequestEntryKey(entry);
-              const environmentLabel = environmentLabels?.get(entry.environmentId);
-              return (
-                <Fragment key={entryKey}>
-                  {index > 0 ? <Separator /> : null}
+            <div className={GITHUB_CARD_CLASS}>
+              {group.entries.map((entry) => {
+                const entryKey = pullRequestEntryKey(entry);
+                const environmentLabel = environmentLabels?.get(entry.environmentId);
+                return (
                   <PullRequestRow
+                    key={entryKey}
                     statsKey={entryKey}
                     statsRef={statsRef}
                     entry={entry}
@@ -138,9 +139,9 @@ export function PullRequestListGroups({
                     sweeping={sweepingKeys.has(entryKey)}
                     onCloseSweepStart={onCloseSweepStart}
                   />
-                </Fragment>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
         ))}
       </div>

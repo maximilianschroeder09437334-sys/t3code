@@ -5,15 +5,17 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from "rea
 import { isElectron } from "~/env";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
+import { GitHubIcon } from "../Icons";
 import { RefreshIcon } from "../ui/refresh-icon";
 import {
   WorkspaceBreadcrumb,
   WorkspaceBreadcrumbItem,
   WorkspaceBreadcrumbSeparator,
 } from "../WorkspaceBreadcrumb";
-import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
+import { GitHubPageTop } from "./GitHubPageTop";
+import { GitHubStartChips } from "./GitHubStartChips";
 import { PullRequestCompactFilterMenu } from "./PullRequestCompactFilterMenu";
 import type { PullRequestFilterOption } from "./PullRequestListFilters";
 import { isPullRequestSearchShortcut } from "./pullRequestList.logic";
@@ -98,6 +100,7 @@ export function PullRequestsColumn({
   rightPanelOpen,
   maximizedAway,
   listBody,
+  status,
   scrollRef,
 }: {
   refreshing: boolean;
@@ -119,6 +122,8 @@ export function PullRequestsColumn({
   rightPanelOpen: boolean;
   maximizedAway: boolean;
   listBody: ReactNode;
+  /** One line under the title: how many there are. */
+  status: ReactNode;
   scrollRef: RefObject<HTMLDivElement | null>;
 }) {
   const gt = useGT();
@@ -188,13 +193,22 @@ export function PullRequestsColumn({
         className="relative bg-background"
       >
         {titlebarControls}
-        <Link
-          to="/pull-requests"
-          search={{ browse: true, involvement: "all", state: "open" }}
-          className="shrink-0 rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+        <GitHubIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        <WorkspaceBreadcrumb
+          ariaLabel="GitHub"
+          className="flex shrink-0 items-center gap-2 sm:gap-3"
         >
-          GitHub
-        </Link>
+          <WorkspaceBreadcrumbItem>
+            <Link
+              to="/pull-requests"
+              search={{ browse: true, involvement: "all", state: "open" }}
+              className="hover:text-foreground"
+            >
+              GitHub
+            </Link>
+          </WorkspaceBreadcrumbItem>
+          <WorkspaceBreadcrumbSeparator />
+        </WorkspaceBreadcrumb>
         {condensed ? (
           <WorkspaceBreadcrumb ariaLabel={gt`Pull request scope`} className="overflow-hidden">
             <WorkspaceBreadcrumbItem current className={cn(searchExpanded && "sr-only")}>
@@ -230,9 +244,9 @@ export function PullRequestsColumn({
         ) : (
           <WorkspaceBreadcrumb ariaLabel={gt`Pull requests breadcrumb`}>
             <WorkspaceBreadcrumbItem current>
-              <h1 className="truncate">
+              <span className="truncate">
                 <T>Pull requests</T>
-              </h1>
+              </span>
             </WorkspaceBreadcrumbItem>
           </WorkspaceBreadcrumb>
         )}
@@ -248,65 +262,87 @@ export function PullRequestsColumn({
                 topbarSearchFocusedRef.current = focused;
               }}
             />
-            <PullRequestRefreshControl compact refreshing={refreshing} onRefresh={onRefresh} />
           </div>
         ) : null}
+        <PullRequestRefreshControl refreshing={refreshing} onRefresh={onRefresh} />
         {rightPanelControl}
       </WorkspacePageHeader>
 
       <div
         ref={scrollRef}
-        className="topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto"
+        className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto px-6 pt-5"
       >
-        <WorkspacePageContainer width="expanded" className="min-h-full gap-4">
-          <div className="flex flex-col gap-3">
-            <div ref={inFlowSearchRef} className="flex flex-wrap items-center gap-2">
-              <div className="min-w-0 basis-full @lg/pr-list:min-w-48 @lg/pr-list:basis-0 @lg/pr-list:flex-1">
-                {searchInput}
+        <div className="mx-auto flex min-h-full w-full max-w-(--chat-content-max-width) flex-col gap-6 pb-16">
+          <div>
+            <GitHubPageTop
+              title={gt`Pull requests`}
+              status={status}
+              field={
+                <div ref={inFlowSearchRef} className="flex w-full sm:w-58">
+                  {searchInput}
+                </div>
+              }
+              chips={<GitHubStartChips current="pull-requests" />}
+            />
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <div
+                role="group"
+                aria-label={gt`Filter by involvement`}
+                className="flex flex-wrap items-center gap-2"
+              >
+                {resolveFilterOptions(INVOLVEMENT_TABS, resolve).map((option) => (
+                  <Button
+                    key={option.value}
+                    size="sm-pill"
+                    variant={option.value === involvement ? "selected" : "secondary"}
+                    aria-pressed={option.value === involvement}
+                    onClick={() => onInvolvement(option.value)}
+                  >
+                    {option.label}
+                  </Button>
+                ))}
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
                 {sortMenu}
                 {filtersMenu}
                 {savedViewsMenu}
-                <PullRequestCompactFilterMenu
-                  label={gt`Filter by provider`}
-                  outlined
-                  iconOnly={host !== undefined}
-                  triggerIcon={<Plug2Icon aria-hidden className="size-4" />}
-                  triggerLabel={gt({ context: "all providers" })`All`}
-                  value={host ?? ""}
-                  options={hostMenuOptions}
-                  onChange={(next) => onHost(next === "" ? undefined : next)}
-                />
-                <div className={cn("flex", condensed && "invisible")}>
-                  <PullRequestRefreshControl refreshing={refreshing} onRefresh={onRefresh} />
-                </div>
+                {/* With one host there is nothing to choose. */}
+                {hostMenuOptions.length > 2 ? (
+                  <PullRequestCompactFilterMenu
+                    label={gt`Filter by provider`}
+                    pill
+                    triggerIcon={<Plug2Icon aria-hidden className="size-4" />}
+                    triggerLabel={gt({ context: "all providers" })`All`}
+                    value={host ?? ""}
+                    options={hostMenuOptions}
+                    onChange={(next) => onHost(next === "" ? undefined : next)}
+                  />
+                ) : null}
               </div>
             </div>
-            <div ref={markerRef} aria-hidden className="-mt-3 h-px w-full" />
+            <div ref={markerRef} aria-hidden className="h-px w-full" />
           </div>
 
           {listBody}
-        </WorkspacePageContainer>
+        </div>
       </div>
     </div>
   );
 }
 
 function PullRequestRefreshControl({
-  compact = false,
   refreshing,
   onRefresh,
 }: {
-  compact?: boolean;
   refreshing: boolean;
   onRefresh: () => void;
 }) {
   const gt = useGT();
   return (
     <Button
-      size={compact ? "icon-sm" : "icon"}
-      variant={compact ? "ghost" : "outline"}
+      size="icon-sm"
+      variant="ghost"
+      className="size-10 shrink-0 sm:size-7 [-webkit-app-region:no-drag]"
       aria-label={gt`Refresh pull requests`}
       onClick={onRefresh}
       disabled={refreshing}

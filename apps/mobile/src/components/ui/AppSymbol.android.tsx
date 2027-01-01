@@ -83,8 +83,8 @@ import IconHeadphones from "@tabler/icons-react-native/IconHeadphones";
 import IconFolderPlus from "@tabler/icons-react-native/IconFolderPlus";
 import IconGitPullRequestClosed from "@tabler/icons-react-native/IconGitPullRequestClosed";
 import IconGitPullRequestDraft from "@tabler/icons-react-native/IconGitPullRequestDraft";
-import IconGitCommit from "@tabler/icons-react-native/IconGitCommit";
-import IconGitBranch from "@tabler/icons-react-native/IconGitBranch";
+import IconGitFork from "@tabler/icons-react-native/IconGitFork";
+import IconBook2 from "@tabler/icons-react-native/IconBook2";
 import IconGitMerge from "@tabler/icons-react-native/IconGitMerge";
 import IconGitPullRequest from "@tabler/icons-react-native/IconGitPullRequest";
 import IconHammer from "@tabler/icons-react-native/IconHammer";
@@ -165,12 +165,15 @@ import IconX from "@tabler/icons-react-native/IconX";
 import type { AndroidSymbol, SFSymbol, SymbolViewProps } from "expo-symbols";
 import { StyleSheet, View } from "react-native";
 import { withUniwind } from "uniwind";
+import { IconGitBranch, IconGitCommit } from "./GitGlyphs";
 
 const ANDROID_ICON_BY_SF_SYMBOL = {
   plusminus: IconPlusMinus,
   "git.pull-request.closed": IconGitPullRequestClosed,
   "git.pull-request.draft": IconGitPullRequestDraft,
   "git.commit": IconGitCommit,
+  "git.fork": IconGitFork,
+  "git.repository": IconBook2,
   "git.issue": IconCircleDot,
   "arrow.branch": IconGitBranch,
   "arrow.left": IconArrowLeft,
@@ -349,6 +352,8 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
     | "git.pull-request.closed"
     | "git.pull-request.draft"
     | "git.commit"
+    | "git.fork"
+    | "git.repository"
     | "git.issue"
     | "file.diff"
     | "robot"
@@ -362,6 +367,8 @@ const SF_ICON_LOOKUP: Partial<
     | "git.pull-request.closed"
     | "git.pull-request.draft"
     | "git.commit"
+    | "git.fork"
+    | "git.repository"
     | "git.issue"
     | "file.diff"
     | "robot"

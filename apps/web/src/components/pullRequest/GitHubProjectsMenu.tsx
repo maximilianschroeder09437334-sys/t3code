@@ -25,7 +25,7 @@ import {
 
 const ALL_REPOSITORIES = "";
 
-/** Jumps to a repository that a T3 project uses. Inside a repository the button names it. */
+/** Jumps to a repository that a T3 project uses. */
 export function GitHubProjectsMenu({
   projects,
   repository,
@@ -61,17 +61,13 @@ export function GitHubProjectsMenu({
     <MenuPrimitive.FilterProvider filter={null}>
       <Menu onOpenChange={(open) => (open ? undefined : setSearch(""))}>
         <MenuTrigger
-          render={<Button variant="outline" className="min-w-0 shrink" />}
-          {...(current
-            ? {
-                "aria-label": gt`${{ label: gt`Projects` }}: ${{ value: current }}`,
-                title: repository,
-              }
-            : {})}
+          render={<Button size="sm" variant="ghost" className="h-10 sm:h-7" />}
+          aria-label={current ? gt`Projects: ${{ value: current }}` : gt`Projects`}
         >
           <FolderGit2Icon aria-hidden />
-          <span className="min-w-0 truncate @lg/github:max-w-32 @2xl/github:max-w-48">
-            {current || <T>Projects</T>}
+          {/* The path beside it names the repository, so the button keeps its own name. */}
+          <span className="hidden @2xl/github:inline">
+            <T>Projects</T>
           </span>
           <ChevronDownIcon aria-hidden className="size-3 text-muted-foreground/70" />
         </MenuTrigger>

@@ -1,6 +1,6 @@
 import type { NavigationState } from "@react-navigation/native";
 import { isSettingsRoute } from "../features/settings/settings-navigation";
-import { resetRootStack, type RootStackNavigation } from "./root-stack-reset";
+import { resetRootStack, rootStackState, type RootStackNavigation } from "./root-stack-reset";
 
 // Back follows history; Git confirmations can stack copies of the current thread, so skip those too.
 function androidWorkspaceBackTarget(state: NavigationState) {
@@ -55,6 +55,16 @@ export function linkedThreadStep(
     return "stay";
   }
   return parentThreadIsBelow(state, target) ? "pop" : "push";
+}
+
+/**
+ * Whether Back can leave this page. A thread shown inside another screen is the only page of a
+ * tree without a list, so its Back belongs to the screen around it.
+ */
+export function canReturnToAndroidWorkspaceList(navigation: RootStackNavigation) {
+  const state = navigation.getState();
+  if (state && androidWorkspaceBackTarget(state) >= 0) return true;
+  return rootStackState(navigation)?.routeNames.includes("Home") ?? false;
 }
 
 export function returnToAndroidWorkspaceList(

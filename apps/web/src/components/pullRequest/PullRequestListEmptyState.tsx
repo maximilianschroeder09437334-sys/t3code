@@ -63,6 +63,7 @@ export function PullRequestListEmptyState({
   onClearQuery,
   onLoadMore,
   onRefresh,
+  onShowEveryone,
 }: {
   query: string;
   filtered: boolean;
@@ -75,6 +76,7 @@ export function PullRequestListEmptyState({
   onClearQuery: () => void;
   onLoadMore: () => void;
   onRefresh: () => void;
+  onShowEveryone?: () => void;
 }) {
   const gt = useGT();
   const shownQuery = shortQuery(query);
@@ -195,6 +197,11 @@ export function PullRequestListEmptyState({
         </EmptyDescription>
       </EmptyHeader>
       <div className="flex flex-wrap justify-center gap-2">
+        {onShowEveryone ? (
+          <Button size="sm" variant="outline" onClick={onShowEveryone}>
+            <T>Show everyone's</T>
+          </Button>
+        ) : null}
         {loadMoreButton}
         <Button size="sm" variant="outline" disabled={refreshing} onClick={onRefresh}>
           <RefreshIcon size="sm" refreshing={refreshing} />

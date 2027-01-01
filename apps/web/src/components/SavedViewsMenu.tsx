@@ -56,10 +56,13 @@ export function SavedViewsMenu<Preferences extends Stored, Stored, Encoded>({
   kind,
   preferences,
   onApply,
+  pill = false,
 }: {
   kind: SavedViewsKind<Preferences, Stored, Encoded>;
   preferences: Preferences;
   onApply: (preferences: Preferences) => void;
+  /** One of Home's round chips, for a row of them. */
+  pill?: boolean;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -149,7 +152,15 @@ export function SavedViewsMenu<Preferences extends Stored, Stored, Encoded>({
       <Menu>
         <SharedTooltipTrigger
           render={
-            <MenuTrigger render={<Button variant="outline" />} aria-label={savedViewsLabel} />
+            <MenuTrigger
+              render={
+                <Button
+                  variant={pill ? "secondary" : "outline"}
+                  size={pill ? "sm-pill" : "default"}
+                />
+              }
+              aria-label={savedViewsLabel}
+            />
           }
           label={
             selectedView ? (

@@ -13,7 +13,6 @@ import {
   gitHubOpenPatches,
   gitHubPathParts,
   gitHubProjectActions,
-  gitHubProjectsLabel,
   gitHubRepositorySteps,
   gitHubStepsTo,
   gitHubStepsToPage,
@@ -57,12 +56,6 @@ it("goes one step up with Back and leaves the page only from the list", () => {
   expect(older.at(-1)!.input).toMatchObject({ view: "commits", revision: "topic", page: 3 });
   expect(gitHubStepsUp(older)).toEqual(branches);
   expect(gitHubStepsUp(branches)).toEqual(list);
-});
-
-it("names the open repository on the Projects button", () => {
-  expect(gitHubProjectsLabel(GITHUB_ROOT[0].input.repository, "Projects")).toBe("Projects");
-  const [, inside] = gitHubRepositorySteps("me/t3code");
-  expect(gitHubProjectsLabel(inside!.input.repository, "Projects")).toBe("t3code");
 });
 
 it("offers every repository once and checks the open one", () => {

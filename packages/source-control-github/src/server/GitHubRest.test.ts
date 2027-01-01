@@ -46,7 +46,16 @@ const appSignedOut = Layer.mock(GitHubAppSignIn.GitHubAppSignIn)({
 
 const NOW = Date.parse("2026-10-05T12:00:00.000Z");
 
-function harness(respond: (request: HttpClientRequest.HttpClientRequest) => Response) {
+const appSignedIn = Layer.mock(GitHubAppSignIn.GitHubAppSignIn)({
+  enabled: true,
+  token: () => Effect.succeedSome("app-token"),
+  invalidate: () => Effect.void,
+});
+
+function harness(
+  respond: (request: HttpClientRequest.HttpClientRequest) => Response,
+  signIn = appSignedOut,
+) {
   const requests: Array<HttpClientRequest.HttpClientRequest> = [];
   let tokens = ["first", "second"];
   let invalidations = 0;
@@ -81,7 +90,7 @@ function harness(respond: (request: HttpClientRequest.HttpClientRequest) => Resp
     }),
   );
   const layer = GitHubRest.layer.pipe(
-    Layer.provideMerge(Layer.mergeAll(credentials, http, appSignedOut)),
+    Layer.provideMerge(Layer.mergeAll(credentials, http, signIn)),
     Layer.provideMerge(GitHubQuota.layer),
     Layer.provideMerge(SourceControlRateLimit.layer),
   );
@@ -623,6 +632,49 @@ describe("GitHubRest", () => {
         api.rest({ host: "github.com", operation: "checks", path: "repos/acme/web/pulls/7" }),
       );
       expect(error).toMatchObject({ _tag: "GitHubApiRateLimitError", retryAt: NOW + 60_000 });
+    }).pipe(Effect.provide(layer));
+  });
+
+  const graphql = {
+    host: "github.com",
+    operation: "browse",
+    path: "graphql",
+    resource: "graphql",
+    method: "POST",
+    body: { query: "query{viewer{login}}" },
+  } as const;
+
+  it.effect("asks GraphQL again with the user's credential when the app gets NOT_FOUND", () => {
+    const { layer, requests } = harness(
+      (request) =>
+        request.headers.authorization === "Bearer app-token"
+          ? json({
+              data: { repository: null },
+              errors: [{ type: "NOT_FOUND", path: ["repository"], message: "Could not resolve" }],
+            })
+          : json({ data: { repository: {} } }),
+      appSignedIn,
+    );
+    return Effect.gen(function* () {
+      const api = yield* GitHubRest.GitHubRest;
+      const answer = yield* api.rest(graphql);
+      expect(answer.body).toBe('{"data":{"repository":{}}}');
+      expect(requests.map((request) => request.headers.authorization)).toEqual([
+        "Bearer app-token",
+        "Bearer first",
+      ]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("reads a GraphQL rate limit that GitHub answers with status 200", () => {
+    const { layer } = harness(() =>
+      json({ errors: [{ type: "RATE_LIMITED", message: "API rate limit exceeded" }] }),
+    );
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(NOW);
+      const api = yield* GitHubRest.GitHubRest;
+      const error = yield* Effect.flip(api.rest(graphql));
+      expect(error._tag).toBe("GitHubApiRateLimitError");
     }).pipe(Effect.provide(layer));
   });
 
