@@ -37,6 +37,7 @@ function Column() {
       rightPanelOpen={false}
       maximizedAway={false}
       listBody={null}
+      status={null}
       scrollRef={scrollRef}
     />
   );

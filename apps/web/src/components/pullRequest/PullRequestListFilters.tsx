@@ -668,7 +668,7 @@ export function PullRequestFiltersMenu({
   ];
   return (
     <Menu onOpenChange={onOpenChange}>
-      <MenuTrigger render={<Button variant="outline" />}>
+      <MenuTrigger render={<Button size="sm-pill" variant="secondary" />}>
         <ListFilterIcon className="size-4" />
         <span>
           <T>Filters</T>

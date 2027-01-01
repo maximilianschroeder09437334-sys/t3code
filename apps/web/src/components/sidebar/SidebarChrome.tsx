@@ -6,8 +6,8 @@ import {
   GiftIcon,
 } from "lucide-react";
 import { type ReactNode, memo } from "react";
-import { T, useGT } from "gt-react";
-import { Link, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
+import { useGT } from "gt-react";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
@@ -41,11 +41,9 @@ import {
   SidebarTrigger,
   useSidebarMobile,
 } from "../ui/sidebar";
-import { isGitHubPage } from "../pullRequest/gitHubPlace";
 import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
 import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { IssueGlyph } from "../issue/issuePresentation";
-import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
@@ -247,15 +245,8 @@ function SidebarUtilityItem({
 
 const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const navigate = useNavigate();
-  const navigateToMainApp = useNavigateToMainApp();
   const gt = useGT();
   const { isMobile, setOpenMobile } = useSidebarMobile();
-  // The GitHub page keeps the usual buttons: Home and the threads stand right above them.
-  const showsBack = useLocation({
-    select: ({ pathname, search }) =>
-      isSidebarUtilityPage(pathname) &&
-      !(/^\/pull-requests\/?$/.test(pathname) && isGitHubPage(search)),
-  });
   const hasMcpFailures = useAtomValue(hasMcpFailuresAtom);
   const isWrappedUnopened = useWrappedUnopened();
   const pullRequestsSupported = usePullRequestsSupported();
@@ -294,78 +285,60 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     void navigate({ to: "/wrapped" });
   };
 
-  const handleBackClick = () => {
-    closeMobileSidebar();
-    void navigateToMainApp();
-  };
-
   return (
     // Keep room for undo and updates at the minimum sidebar width.
     <SidebarMenu className="flex-row items-center @max-[14.5rem]:has-[[data-host-pressure]]:[&_[data-size=icon]]:max-w-6">
-      {showsBack ? (
-        <SidebarMenuItem className="min-w-0 flex-1">
-          <SidebarMenuButton onClick={handleBackClick}>
-            <ArrowLeftIcon />
-            <span>
-              <T>Back</T>
-            </span>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-      ) : (
-        <>
-          <SidebarUtilityItem
-            icon={
-              <>
-                <SettingsIcon />
-                {hasMcpFailures ? (
-                  <span
-                    aria-hidden
-                    className="absolute right-1 top-1 size-2 rounded-full bg-warning ring-2 ring-sidebar"
-                  />
-                ) : null}
-              </>
-            }
-            label={gt`Settings`}
-            onClick={handleSettingsClick}
-          />
-          {pullRequestsSupported && !hiddenEntries.includes("pullRequests") ? (
-            <SidebarUtilityItem
-              icon={<GitHubIcon />}
-              label="GitHub"
-              onClick={handlePullRequestsClick}
-            />
-          ) : null}
-          {issuesSupported && !hiddenEntries.includes("issues") ? (
-            <SidebarUtilityItem
-              icon={<IssueGlyph.issue />}
-              label={gt({ context: "sidebar link to the list of issues" })`Issues`}
-              onClick={handleIssuesClick}
-            />
-          ) : null}
-          {!hiddenEntries.includes("usage") ? (
-            <SidebarUtilityItem
-              icon={<ChartNoAxesColumnIcon />}
-              label={gt`Usage`}
-              onClick={handleUsageClick}
-            />
-          ) : null}
-          <SidebarUtilityItem
-            icon={
-              <>
-                <GiftIcon />
-                {isWrappedUnopened ? (
-                  <span
-                    aria-hidden
-                    className="absolute right-1 top-1 size-2 rounded-full bg-primary ring-2 ring-sidebar"
-                  />
-                ) : null}
-              </>
-            }
-            label={gt`Wrapped 2026`}
-            onClick={handleWrappedClick}
-          />
-        </>
-      )}
+      <SidebarUtilityItem
+        icon={
+          <>
+            <SettingsIcon />
+            {hasMcpFailures ? (
+              <span
+                aria-hidden
+                className="absolute right-1 top-1 size-2 rounded-full bg-warning ring-2 ring-sidebar"
+              />
+            ) : null}
+          </>
+        }
+        label={gt`Settings`}
+        onClick={handleSettingsClick}
+      />
+      {pullRequestsSupported && !hiddenEntries.includes("pullRequests") ? (
+        <SidebarUtilityItem
+          icon={<GitHubIcon />}
+          label="GitHub"
+          onClick={handlePullRequestsClick}
+        />
+      ) : null}
+      {issuesSupported && !hiddenEntries.includes("issues") ? (
+        <SidebarUtilityItem
+          icon={<IssueGlyph.issue />}
+          label={gt({ context: "sidebar link to the list of issues" })`Issues`}
+          onClick={handleIssuesClick}
+        />
+      ) : null}
+      {!hiddenEntries.includes("usage") ? (
+        <SidebarUtilityItem
+          icon={<ChartNoAxesColumnIcon />}
+          label={gt`Usage`}
+          onClick={handleUsageClick}
+        />
+      ) : null}
+      <SidebarUtilityItem
+        icon={
+          <>
+            <GiftIcon />
+            {isWrappedUnopened ? (
+              <span
+                aria-hidden
+                className="absolute right-1 top-1 size-2 rounded-full bg-primary ring-2 ring-sidebar"
+              />
+            ) : null}
+          </>
+        }
+        label={gt`Wrapped 2026`}
+        onClick={handleWrappedClick}
+      />
       <SidebarThreadUndoNotice />
       <SidebarHostPressureWarning />
       <SidebarUpdatePill />

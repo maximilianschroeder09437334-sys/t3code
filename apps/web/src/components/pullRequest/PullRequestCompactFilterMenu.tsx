@@ -16,6 +16,7 @@ export function PullRequestCompactFilterMenu<Value extends string>({
   triggerIcon,
   triggerLabel,
   outlined = false,
+  pill = false,
   small = false,
   iconOnly = false,
   value,
@@ -27,6 +28,8 @@ export function PullRequestCompactFilterMenu<Value extends string>({
   triggerIcon?: ReactNode;
   triggerLabel?: string;
   outlined?: boolean;
+  /** One of Home's round chips, for a row of them. */
+  pill?: boolean;
   small?: boolean;
   iconOnly?: boolean;
   value: Value;
@@ -45,7 +48,9 @@ export function PullRequestCompactFilterMenu<Value extends string>({
         }
         title={iconOnly ? gt`${{ label }}: ${{ value: current.label }}` : undefined}
         render={
-          outlined ? (
+          pill ? (
+            <Button variant="secondary" size="sm-pill" />
+          ) : outlined ? (
             <Button variant="outline" size={iconOnly ? "icon" : small ? "xs" : "default"} />
           ) : (
             <Button variant="ghost-muted" size="sm" />

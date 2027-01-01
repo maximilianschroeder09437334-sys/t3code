@@ -1503,7 +1503,7 @@ function PullRequestListPage() {
       label={gt`Sort pull requests`}
       triggerIcon={<ArrowDownUpIcon aria-hidden className="size-4" />}
       triggerLabel={gt({ context: "verb, sort a list" })`Sort`}
-      outlined
+      pill
       value={sort}
       options={resolveFilterOptions(SORT_OPTIONS, resolve)}
       onChange={(next) => updateListScope({ sort: next })}
@@ -1568,6 +1568,7 @@ function PullRequestListPage() {
     filtersMenu,
     savedViewsMenu: (
       <SavedViewsMenu
+        pill
         kind={PULL_REQUEST_SAVED_VIEWS}
         preferences={search}
         onApply={(preferences) => updateListScope(pullRequestSavedViewPatch(preferences))}
@@ -1605,6 +1606,12 @@ function PullRequestListPage() {
     rightPanelOpen: rightPanelState.isOpen,
     maximizedAway: rightPanelMaximized,
     listBody,
+    status:
+      firstLoad || !pullRequestsSupported || (listError && shownCount === 0)
+        ? null
+        : listData?.truncated
+          ? gt`${{ count: shownCount }}+ ${{ state: search.state }}`
+          : gt`${{ count: shownCount }} ${{ state: search.state }}`,
     scrollRef,
   };
 

@@ -38,8 +38,10 @@ export type PullRequestListPreferencePatch = {
   [Key in keyof PullRequestListPreferences]?: PullRequestListPreferences[Key] | undefined;
 };
 
+// The list opens on the reader's own pull requests. Projects that are forks of busy repositories
+// would otherwise fill it with other people's.
 const DEFAULT_PULL_REQUEST_LIST_PREFERENCES = {
-  involvement: "all",
+  involvement: "authored",
   state: "open",
 } as const satisfies PullRequestListPreferences;
 
@@ -67,7 +69,7 @@ export const PullRequestListPreferencesSchema = Schema.Struct({
 const decodePullRequestListPreferences = Schema.decodeUnknownOption(
   PullRequestListPreferencesSchema,
 );
-const PULL_REQUEST_LIST_PREFERENCES_STORAGE_KEY = "t3.pullRequests.preferences";
+const PULL_REQUEST_LIST_PREFERENCES_STORAGE_KEY = "t3.pullRequests.preferences.v2";
 type PreferenceStorage = Pick<Storage, "getItem" | "setItem">;
 
 function resolvePreferenceStorage(

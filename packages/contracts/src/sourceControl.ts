@@ -303,6 +303,15 @@ export const GitHubBrowseInput = Schema.Struct({
 });
 export type GitHubBrowseInput = typeof GitHubBrowseInput.Type;
 
+/** What a repository says about itself. Each part is missing when GitHub did not answer for it. */
+export const GitHubRepositoryFacts = Schema.Struct({
+  private: Schema.optional(Schema.Boolean),
+  fork: Schema.optional(Schema.Boolean),
+  branches: Schema.optional(Schema.Number),
+  pullRequests: Schema.optional(Schema.Number),
+});
+export type GitHubRepositoryFacts = typeof GitHubRepositoryFacts.Type;
+
 export const GitHubBrowseResult = Schema.Struct({
   rows: Schema.Array(
     Schema.Struct({
@@ -312,6 +321,11 @@ export const GitHubBrowseResult = Schema.Struct({
       date: Schema.optional(Schema.String),
       detail: Schema.optional(Schema.String),
       patch: Schema.optional(Schema.String),
+      /** Who made the last change; with `message`, its first line. An older server leaves both out. */
+      author: Schema.optional(Schema.String),
+      message: Schema.optional(Schema.String),
+      /** Only for repositories. */
+      about: Schema.optional(GitHubRepositoryFacts),
     }),
   ),
   more: Schema.Boolean,
@@ -319,5 +333,7 @@ export const GitHubBrowseResult = Schema.Struct({
   notice: Schema.optional(Schema.String),
   /** Sent with a list of branches; an older server leaves it out. */
   defaultBranch: Schema.optional(Schema.String),
+  /** Sent with a list of branches: the repository they belong to. */
+  about: Schema.optional(GitHubRepositoryFacts),
 });
 export type GitHubBrowseResult = typeof GitHubBrowseResult.Type;

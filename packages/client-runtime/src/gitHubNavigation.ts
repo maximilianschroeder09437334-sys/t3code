@@ -75,7 +75,7 @@ export function filterGitHubRows(rows: readonly GitHubRow[], filter: string) {
   const term = filter.trim().toLowerCase();
   return term
     ? rows.filter((row) =>
-        [row.name, row.detail, row.sha].some((v) => v?.toLowerCase().includes(term)),
+        [row.name, row.detail, row.sha, row.message].some((v) => v?.toLowerCase().includes(term)),
       )
     : rows;
 }

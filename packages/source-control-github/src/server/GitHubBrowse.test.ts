@@ -101,55 +101,120 @@ describe("GitHub repository browser", () => {
       assert.isUndefined(unnamed.rows[0]?.date);
     });
   });
-  it.effect("dates each branch by its last commit, in one request that only holds hashes", () =>
+  it.effect("lists all branches by their last commit, the default branch first", () =>
     Effect.gen(function* () {
-      const asked: unknown[] = [];
-      const other = "b".repeat(40);
-      const result = yield* browseWith({
+      const after: unknown[] = [];
+      const names = Array.from({ length: 150 }, (_, index) => `b${String(index).padStart(3, "0")}`);
+      const browse = browseWith({
         withRepositoryAccount: (_, effect) => effect,
-        rest: ({ path, body, method, resource }) => {
-          if (path === "graphql") asked.push({ body, method, resource });
+        rest: ({ path, body }) => {
+          // The list by name is only the stand-in; here it must not be needed.
+          if (path !== "graphql") return Effect.die(path);
+          const { variables } = body as { variables: { after: string | null } };
+          after.push(variables.after);
+          const from = variables.after === null ? 0 : 100;
           return Effect.succeed({
             status: 200,
-            body: path.includes("/branches?")
-              ? JSON.stringify([
-                  { name: "topic", commit: { sha } },
-                  { name: "gone", commit: { sha: other } },
-                  { name: "odd", commit: { sha: 'x"){evil}' } },
-                ])
-              : path === "graphql"
-                ? JSON.stringify({
-                    data: {
-                      repository: {
-                        [`c${sha}`]: { committedDate: "2026-12-27T00:00:00Z" },
-                        [`c${other}`]: null,
+            body: JSON.stringify({
+              data: {
+                repository: {
+                  isPrivate: true,
+                  isFork: false,
+                  pullRequests: { totalCount: 3 },
+                  defaultBranchRef: { name: "b000" },
+                  refs: {
+                    totalCount: 150,
+                    nodes: names.slice(from, from + 100).map((name, index) => ({
+                      name,
+                      target: {
+                        oid: sha,
+                        messageHeadline: `Change ${name}`,
+                        committedDate: `2026-01-01T00:00:00.${String(from + index).padStart(3, "0")}Z`,
+                        author: { name: "Pat" },
                       },
-                    },
-                  })
-                : "{}",
+                    })),
+                  },
+                },
+              },
+            }),
             headers: {},
             truncated: false,
             invalidUtf8: false,
           });
         },
-      })({ ...request, revision: "", view: "branches" });
+      });
+      const first = yield* browse({ ...request, revision: "", view: "branches", page: 1 });
+      assert.deepStrictEqual(after, [null, "MTAw"]);
       assert.deepStrictEqual(
-        result.rows.map((row) => row.date),
-        ["2026-12-27T00:00:00Z", undefined, undefined],
+        first.rows.slice(0, 3).map((row) => row.name),
+        ["b000", "b149", "b148"],
       );
-      const field = (value: string) =>
-        `c${value}:object(oid:"${value}"){...on Commit{committedDate}}`;
-      assert.deepStrictEqual(asked, [
-        {
-          method: "POST",
-          resource: "graphql",
-          body: {
-            query: `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${field(sha)} ${field(other)}}}`,
-            variables: { owner: "example", name: "app" },
-          },
-        },
-      ]);
+      assert.equal(first.rows.length, 30);
+      assert.equal(first.rows[1]?.message, "Change b149");
+      assert.isTrue(first.more);
+      assert.deepStrictEqual(first.about, {
+        private: true,
+        fork: false,
+        branches: 150,
+        pullRequests: 3,
+      });
+      const last = yield* browse({ ...request, revision: "", view: "branches", page: 5 });
+      assert.equal(last.rows.length, 30);
+      assert.isFalse(last.more);
     }),
+  );
+  it.effect(
+    "tells each repository's branches, pull requests and last commit, if GitHub does",
+    () => {
+      const repositories = (answer: string) =>
+        browseWith({
+          withRepositoryAccount: (_, effect) => effect,
+          rest: ({ path }) =>
+            Effect.succeed({
+              status: 200,
+              body:
+                path === "graphql"
+                  ? answer
+                  : JSON.stringify([
+                      {
+                        full_name: "example/app",
+                        default_branch: "main",
+                        pushed_at: "2026-12-27T00:00:00Z",
+                        private: true,
+                        fork: false,
+                      },
+                    ]),
+              headers: {},
+              truncated: false,
+              invalidUtf8: false,
+            }),
+        })({ repository: "", revision: "", view: "repositories", page: 1 });
+      return Effect.gen(function* () {
+        const known = yield* repositories(
+          JSON.stringify({
+            data: {
+              r0: {
+                pullRequests: { totalCount: 2 },
+                refs: { totalCount: 7 },
+                defaultBranchRef: {
+                  target: { oid: sha, messageHeadline: "Fix it", author: { name: "Pat" } },
+                },
+              },
+            },
+          }),
+        );
+        assert.equal(known.rows[0]?.message, "Fix it");
+        assert.deepStrictEqual(known.rows[0]?.about, {
+          private: true,
+          fork: false,
+          branches: 7,
+          pullRequests: 2,
+        });
+        const unknown = yield* repositories("{}");
+        assert.isUndefined(unknown.rows[0]?.message);
+        assert.deepStrictEqual(unknown.rows[0]?.about, { private: true, fork: false });
+      });
+    },
   );
   it.effect(
     "dates a folder's entries by path, in parts, and keeps what one failed part lacks",
