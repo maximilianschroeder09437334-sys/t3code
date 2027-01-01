@@ -85,6 +85,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.threadNotesSave]: AuthOrchestrationOperateScope,
   [WS_METHODS.threadNotesDelete]: AuthOrchestrationOperateScope,
   [WS_METHODS.userInputDraftsSet]: AuthOrchestrationOperateScope,
+  [WS_METHODS.userInputDraftsSave]: AuthOrchestrationOperateScope,
   [WS_METHODS.userInputDraftsClear]: AuthOrchestrationOperateScope,
   [WS_METHODS.activityCheckInMarkSeen]: AuthOrchestrationOperateScope,
   [WS_METHODS.threadsMoveWorkspace]: AuthOrchestrationOperateScope,

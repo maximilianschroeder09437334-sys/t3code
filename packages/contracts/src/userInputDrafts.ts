@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { IsoDateTime, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { IsoDateTime, NonNegativeInt, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 const MAX_ID_LENGTH = 512;
 const MAX_CUSTOM_ANSWER_LENGTH = 16_384;
@@ -33,6 +33,17 @@ export const UserInputDraftQuestion = Schema.Struct({
 });
 export type UserInputDraftQuestion = typeof UserInputDraftQuestion.Type;
 
+/**
+ * Above 0 when `a` is the later edit. `updatedAt` is when it was typed, or for clients without
+ * `userInputDraftOrdering` when it arrived, and together with `sourceId` it names one edit.
+ */
+export const compareUserInputDraftEdits = (
+  a: Pick<UserInputDraftQuestion, "updatedAt" | "sourceId">,
+  b: Pick<UserInputDraftQuestion, "updatedAt" | "sourceId">,
+): number =>
+  Date.parse(a.updatedAt) - Date.parse(b.updatedAt) ||
+  (a.sourceId === b.sourceId ? 0 : a.sourceId > b.sourceId ? 1 : -1);
+
 /** One pending request's shared answer draft. The newest write per question wins. */
 export const UserInputDraft = Schema.Struct({
   threadId: ThreadId,
@@ -55,6 +66,26 @@ export const UserInputDraftSetInput = Schema.Struct({
   sourceId: UserInputDraftSourceId,
 });
 export type UserInputDraftSetInput = typeof UserInputDraftSetInput.Type;
+
+/** A set that names when the answer was typed. Sending one again is harmless. */
+export const UserInputDraftSaveInput = Schema.Struct({
+  ...UserInputDraftSetInput.fields,
+  /** Epoch ms on the environment's clock. */
+  typedAt: NonNegativeInt,
+});
+export type UserInputDraftSaveInput = typeof UserInputDraftSaveInput.Type;
+
+/** Empty once the answer is the shared one. */
+export const UserInputDraftSaveResult = Schema.Struct({
+  /**
+   * `superseded`: a later edit is stored. `closed`: the survey no longer waits. `full`: the
+   * survey's answers together are over the limit. `unreadable`: unknown whether it still waits.
+   */
+  refused: Schema.optionalKey(Schema.Literals(["superseded", "closed", "full", "unreadable"])),
+  /** The time it was stored under, when the client's lay in the future. */
+  typedAt: Schema.optionalKey(NonNegativeInt),
+});
+export type UserInputDraftSaveResult = typeof UserInputDraftSaveResult.Type;
 
 export const UserInputDraftClearInput = Schema.Struct({
   threadId: ThreadId,

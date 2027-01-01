@@ -1,8 +1,11 @@
 import * as Schema from "effect/Schema";
+import * as DateTime from "effect/DateTime";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
+  compareUserInputDraftEdits,
   UserInputDraftAnswer,
   type UserInputDraftQuestion,
+  type UserInputDraftSaveResult,
   type UserInputDraftsSnapshot,
 } from "@t3tools/contracts/userInputDrafts";
 import { surveyRootRequestId } from "./pendingUserInput.ts";
@@ -23,6 +26,13 @@ export interface UserInputDraftTarget {
   readonly questionId: string;
 }
 
+/** Names one edit, from its first send through every retry and app restart. */
+export interface UserInputDraftEditStamp {
+  /** When it was typed, in epoch ms on the environment's clock. */
+  readonly typedAt: number;
+  readonly sourceId: string;
+}
+
 export interface UserInputDraftSyncPorts {
   readonly storage?: () => {
     getItem(key: string): string | null;
@@ -38,6 +48,15 @@ export interface UserInputDraftSyncPorts {
    * Rejects when the write did not arrive.
    */
   readonly push: (target: UserInputDraftTarget, answer: UserInputDraftAnswer) => Promise<unknown>;
+  /**
+   * `push` for an environment that orders edits by when they were typed: it keeps the later one
+   * whatever arrives first and says what became of this one. Rejects when no answer came back.
+   */
+  readonly save: (
+    target: UserInputDraftTarget,
+    answer: UserInputDraftAnswer,
+    stamp: UserInputDraftEditStamp,
+  ) => Promise<UserInputDraftSaveResult>;
   readonly clear: (
     environmentId: EnvironmentId,
     threadId: ThreadId,
@@ -100,6 +119,9 @@ const StoredEdit = Schema.Struct({
   }),
   editedAt: Schema.Finite,
   baseline: Schema.optionalKey(Schema.String),
+  // The edit's stamp, once it was sent to an environment that orders edits.
+  typedAt: Schema.optionalKey(Schema.Finite),
+  sourceId: Schema.optionalKey(Schema.String),
 });
 const isStoredEdit = Schema.is(StoredEdit);
 /** False for an answer over the wire limits. It stays on this device until it is shortened. */
@@ -109,6 +131,11 @@ type PendingWrite = typeof StoredEdit.Type & {
   cancel: (() => void) | null;
 };
 
+const stampOf = ({ typedAt, sourceId }: UserInputDraftEditStamp) => ({
+  updatedAt: DateTime.formatIso(DateTime.makeUnsafe(typedAt)),
+  sourceId,
+});
+
 /**
  * Keeps one client's answer drafts level with the environment's shared drafts. Local edits go up
  * (notes debounced, options at once); the server's snapshots come down unless they would clobber
@@ -116,6 +143,12 @@ type PendingWrite = typeof StoredEdit.Type & {
  */
 export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
   const enabled = new Set<EnvironmentId>();
+  /** Environments that order edits themselves, so a retry needs no guess about which is newer. */
+  const ordered = new Set<EnvironmentId>();
+  /** This session's newest edit per `rootFieldKey` for those. Nothing older replaces it. */
+  const newestStamps = new Map<string, UserInputDraftEditStamp>();
+  /** Answers the environment has no room for. They stay here until they change. */
+  const noRoom = new WeakSet<UserInputDraftAnswer>();
   const snapshots = new Map<EnvironmentId, UserInputDraftsSnapshot>();
   const writes = new Map<string, PendingWrite>();
   const inFlight = new Map<string, number>();
@@ -167,6 +200,7 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
       const key = rootFieldKey(write.target);
       pending.set(key, write);
       unsent.set(key, write);
+      if (write.typedAt !== undefined) newestStamps.set(key, stamp(write));
       ports.writeLocal(write.target, shareableAnswer(write.answer));
     }
   }
@@ -186,8 +220,12 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
   const isResolved = (environmentId: string, threadId: string, requestId: string) =>
     resolvedRequests.get(threadKey(environmentId, threadId))?.has(requestId) === true;
 
+  /** An environment that orders edits sends one for a survey on to its waiting copy. */
+  const syncKey = (target: UserInputDraftTarget) =>
+    ordered.has(target.environmentId) ? rootFieldKey(target) : fieldKey(target);
+
   const isBusy = (target: UserInputDraftTarget) => {
-    const key = fieldKey(target);
+    const key = syncKey(target);
     return (
       writes.has(key) ||
       (inFlight.get(key) ?? 0) > 0 ||
@@ -205,7 +243,7 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
       if (draft.threadId !== target.threadId) continue;
       if (surveyRootRequestId(draft.requestId) !== rootId) continue;
       const entry = draft.questions[target.questionId];
-      if (entry && (!newest || entry.updatedAt > newest.entry.updatedAt)) {
+      if (entry && (!newest || compareUserInputDraftEdits(entry, newest.entry) > 0)) {
         newest = { requestId: draft.requestId, entry };
       }
     }
@@ -220,6 +258,7 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
     // This device has the only copy of text it cannot share, so a newer answer does not replace
     // it. Text that yields to the shared answer still does.
     if (!isShareable(write.answer) && !(shared && write.editedAt === RESTORED_NOTE_TIME)) return;
+    if (ordered.has(environmentId)) return resendOrdered(write, shared?.entry);
     unsent.delete(rootFieldKey(write.target));
     const fromDisk = restored.has(write.answer);
     if (shared && write.editedAt === RESTORED_NOTE_TIME) {
@@ -246,6 +285,84 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
         ? { ...write.target, requestId: shared.requestId }
         : write.target;
     send(fieldKey(target), { ...write, target });
+  }
+
+  function stamp(write: PendingWrite): UserInputDraftEditStamp {
+    const { typedAt, sourceId } = write;
+    if (typedAt !== undefined && sourceId !== undefined) return { typedAt, sourceId };
+    if (write.editedAt === RESTORED_NOTE_TIME)
+      return { typedAt: RESTORED_NOTE_TIME, sourceId: ports.sourceId };
+    // A clock that is behind must not put an edit before the text it changed.
+    const previous = newestStamps.get(rootFieldKey(write.target))?.typedAt ?? 0;
+    const seen = write.baseline === undefined ? 0 : Date.parse(write.baseline);
+    const typed = Math.round(ports.toHostTime(write.target.environmentId, write.editedAt));
+    return { typedAt: Math.max(typed, previous + 1, seen + 1), sourceId: ports.sourceId };
+  }
+
+  function resendOrdered(write: PendingWrite, shared: UserInputDraftQuestion | undefined): void {
+    if (noRoom.has(write.answer)) return;
+    const order = shared ? compareUserInputDraftEdits(shared, stampOf(stamp(write))) : -1;
+    if (!shared || order < 0) return sendOrdered(write);
+    const notTypedNow = restored.has(write.answer) || write.editedAt === RESTORED_NOTE_TIME;
+    forget(write);
+    // Focus protects typing. Otherwise `reconcile` applies the newer answer.
+    if (order > 0 && notTypedNow) ports.writeLocal(write.target, shared.answer);
+  }
+
+  /** Safe to call again for the same edit, also while an earlier send of it is on its way. */
+  function sendOrdered(write: PendingWrite): void {
+    const key = rootFieldKey(write.target);
+    const { environmentId } = write.target;
+    const edit = { ...write, ...stamp(write), cancel: null };
+    newestStamps.set(key, { typedAt: edit.typedAt, sourceId: edit.sourceId });
+    unsent.delete(key);
+    inFlight.set(key, (inFlight.get(key) ?? 0) + 1);
+    // Before the send: after a restart a retry must still be this edit, not a newer one.
+    pending.set(key, edit);
+    if (write.typedAt === undefined) persist();
+    const snapshotAtSend = snapshots.get(environmentId);
+    // The edit as it is now, unless a newer one replaced it or the survey closed.
+    const current = () => {
+      const latest = pending.get(key);
+      return latest?.answer === edit.answer ? latest : undefined;
+    };
+    let failed = false;
+    void ports
+      .save(edit.target, edit.answer, edit)
+      .then(
+        ({ refused, typedAt }) => {
+          const latest = current();
+          if (!latest) return;
+          if (refused === "full") {
+            noRoom.add(edit.answer);
+            unsent.set(key, latest);
+          } else if (refused === "unreadable") {
+            unsent.set(key, latest);
+            ports.schedule(() => {
+              const waiting = unsent.get(key);
+              if (waiting && waiting === current()) resend(waiting);
+            }, USER_INPUT_ECHO_TIMEOUT_MS);
+          } else {
+            if (typedAt !== undefined) newestStamps.set(key, { typedAt, sourceId: edit.sourceId });
+            forget(latest);
+          }
+        },
+        () => {
+          const latest = current();
+          if (!latest) return;
+          failed = true;
+          unsent.set(key, latest);
+        },
+      )
+      .finally(() => {
+        const remaining = (inFlight.get(key) ?? 1) - 1;
+        if (remaining === 0) inFlight.delete(key);
+        else inFlight.set(key, remaining);
+        // The server was heard again while this write was failing: no later snapshot may come.
+        const latest = failed ? unsent.get(key) : undefined;
+        if (latest && snapshots.get(environmentId) !== snapshotAtSend) resend(latest);
+        reconcile(environmentId);
+      });
   }
 
   const echoArrived = (snapshot: UserInputDraftsSnapshot, echo: AwaitedEcho) => {
@@ -303,6 +420,11 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
           questionId,
         };
         if (isBusy(target)) continue;
+        if (ordered.has(environmentId)) {
+          const newest = newestStamps.get(rootFieldKey(target));
+          if (sharedAnswer(target)?.entry !== entry) continue;
+          if (newest && compareUserInputDraftEdits(entry, stampOf(newest)) <= 0) continue;
+        }
         if (sameAnswer(ports.readLocal(target), entry.answer)) continue;
         ports.writeLocal(target, entry.answer);
       }
@@ -312,6 +434,7 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
   function send(key: string, write: PendingWrite): void {
     write.cancel?.();
     writes.delete(key);
+    if (ordered.has(write.target.environmentId)) return sendOrdered(write);
     unsent.delete(rootFieldKey(write.target));
     inFlight.set(key, (inFlight.get(key) ?? 0) + 1);
     const sequence = ++sendSequence;
@@ -352,8 +475,10 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
   }
 
   return {
-    /** Sync only runs against environments whose server offers it. */
-    setEnabled(environmentId: EnvironmentId, value: boolean): void {
+    /** Sync only runs against environments whose server offers it, and so does ordering. */
+    setEnabled(environmentId: EnvironmentId, value: boolean, ordering = false): void {
+      if (value && ordering) ordered.add(environmentId);
+      else ordered.delete(environmentId);
       if (value === enabled.has(environmentId)) return;
       if (value) {
         enabled.add(environmentId);
@@ -369,7 +494,7 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
       answer: UserInputDraftAnswer,
       kind: UserInputDraftEditKind,
     ): void {
-      const key = fieldKey(target);
+      const key = syncKey(target);
       unsent.delete(rootFieldKey(target));
       writes.get(key)?.cancel?.();
       const baseline = sharedAnswer(target)?.entry.updatedAt;
@@ -421,8 +546,8 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
       const write = pending.get(rootKey);
       if (!write) return;
       write.cancel?.();
-      writes.delete(fieldKey(target));
-      const { baseline: _, ...edit } = write;
+      writes.delete(syncKey(target));
+      const { baseline: _, typedAt: _typedAt, sourceId: _sourceId, ...edit } = write;
       const yielding = { ...edit, editedAt: RESTORED_NOTE_TIME, cancel: null };
       pending.set(rootKey, yielding);
       unsent.set(rootKey, yielding);
@@ -439,7 +564,7 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
 
     /** A focused field keeps its text; its pending edit goes out on blur and remote catches up. */
     setFocused(target: UserInputDraftTarget, isFocused: boolean): void {
-      const key = fieldKey(target);
+      const key = syncKey(target);
       if (isFocused) {
         focused.add(key);
         return;
@@ -523,6 +648,8 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
           pending.set(key, moved);
           unsent.set(key, moved);
           ports.writeLocal(moved.target, moved.answer);
+          // No later snapshot has to come, and a second send of an edit changes nothing.
+          if (ordered.has(environmentId)) resend(moved);
         } else {
           unsent.delete(key);
           pending.delete(key);

@@ -250,6 +250,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.threadNotesDelete]: AuthOrchestrationOperateScope,
   [WS_METHODS.userInputDraftsSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.userInputDraftsSet]: AuthOrchestrationOperateScope,
+  [WS_METHODS.userInputDraftsSave]: AuthOrchestrationOperateScope,
   [WS_METHODS.userInputDraftsClear]: AuthOrchestrationOperateScope,
   [WS_METHODS.activityList]: AuthOrchestrationReadScope,
   [WS_METHODS.activitySubscribe]: AuthOrchestrationReadScope,
@@ -473,6 +474,7 @@ const NOT_DATABASE_WRITES: ReadonlySet<string> = new Set([
   WS_METHODS.assetsPersistChatAttachments,
   // Memory only.
   WS_METHODS.userInputDraftsSet,
+  WS_METHODS.userInputDraftsSave,
   WS_METHODS.userInputDraftsClear,
   // Devices, editors and processes on this machine.
   WS_METHODS.deviceOpen,

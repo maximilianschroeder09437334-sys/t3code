@@ -1,5 +1,7 @@
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -9,7 +11,11 @@ import * as UserInputDrafts from "./UserInputDrafts.ts";
 import { assert, it } from "@effect/vitest";
 import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { UserInputDraft, UserInputDraftSetInput } from "@t3tools/contracts/userInputDrafts";
+import type {
+  UserInputDraft,
+  UserInputDraftSaveResult,
+  UserInputDraftSetInput,
+} from "@t3tools/contracts/userInputDrafts";
 
 const threadId = ThreadId.make("thread:drafts");
 const write = (overrides: Partial<UserInputDraftSetInput> = {}): UserInputDraftSetInput => ({
@@ -120,11 +126,19 @@ it.layer(UserInputDrafts.layer)("UserInputDrafts", (it) => {
         yield* drafts.set(write({ requestId: "capped", questionId: `q-${index}` }));
       }
       const huge = "x".repeat(15_000);
+      const results: Array<UserInputDraftSaveResult> = [];
       for (let index = 0; index < 5; index++) {
-        yield* drafts.set(
-          write({ requestId: "big", questionId: `note-${index}`, answer: { customAnswer: huge } }),
+        results.push(
+          yield* drafts.set(
+            write({
+              requestId: "big",
+              questionId: `note-${index}`,
+              answer: { customAnswer: huge },
+            }),
+          ),
         );
       }
+      assert.deepStrictEqual(results, [{}, {}, {}, {}, { refused: "full" }]);
       const snapshot = yield* readSnapshot;
       const capped = snapshot.find((draft) => draft.requestId === "capped");
       assert.strictEqual(
@@ -310,6 +324,83 @@ it.effect("a client's clear keeps the draft of a request that still waits", () =
     assert.deepStrictEqual(yield* remaining, ["request-1"]);
     yield* UserInputDrafts.clearFromClient(threads(["request-2"]), clear);
     assert.deepStrictEqual(yield* remaining, []);
+  }).pipe(Effect.provide(UserInputDrafts.layer)),
+);
+
+it.effect("an answer typed later wins over one that arrives later", () =>
+  Effect.gen(function* () {
+    const drafts = yield* UserInputDrafts.UserInputDrafts;
+    yield* TestClock.adjust(60_000);
+    const typed = (customAnswer: string, typedAt: number, sourceId = "phone") =>
+      drafts.set({ ...write({ answer: { customAnswer }, sourceId }), typedAt });
+    const shared = Effect.map(readSnapshot, ([draft]) => draft?.questions.scope);
+
+    assert.deepStrictEqual(yield* typed("typed second, on the PC", 20_000, "pc"), {});
+    const before = yield* shared;
+    assert.deepStrictEqual(yield* typed("typed first, sent after a reconnect", 10_000), {
+      refused: "superseded",
+    });
+    assert.deepStrictEqual(yield* typed("typed second, on the PC", 20_000, "pc"), {});
+    assert.deepStrictEqual(yield* shared, before);
+
+    // A clock that runs ahead must not shut out what is typed after it.
+    assert.deepStrictEqual(yield* typed("clock ahead", 900_000), { typedAt: 60_000 });
+    // Clients that do not say when they typed count from the arrival.
+    yield* drafts.set(write({ answer: { customAnswer: "old client" }, sourceId: "old" }));
+    assert.strictEqual((yield* shared)?.answer.customAnswer, "old client");
+    yield* TestClock.adjust(1_000);
+    assert.deepStrictEqual(yield* typed("typed last", 61_000), {});
+    assert.strictEqual((yield* shared)?.answer.customAnswer, "typed last");
+  }).pipe(Effect.provide(UserInputDrafts.layer)),
+);
+
+it.effect("a client's answer goes where the survey waits now, and nowhere once it closed", () =>
+  Effect.gen(function* () {
+    const threads = (...pending: ReadonlyArray<string>) =>
+      ({
+        getThreadRecords: () =>
+          Effect.succeed({ runtimeRequests: pending.map((id) => ({ id, status: "pending" })) }),
+      }) as unknown as UserInputDrafts.PendingRequestReader;
+    const unreadable = {
+      getThreadRecords: () => Effect.fail("unreadable"),
+    } as unknown as UserInputDrafts.PendingRequestReader;
+    const save = { ...write(), typedAt: 0 };
+    const places = Effect.map(readSnapshot, (live) => live.map((draft) => draft.requestId));
+
+    assert.deepStrictEqual(yield* UserInputDrafts.setFromClient(threads("other"), save), {
+      refused: "closed",
+    });
+    assert.deepStrictEqual(yield* UserInputDrafts.setFromClient(unreadable, save), {
+      refused: "unreadable",
+    });
+    yield* UserInputDrafts.setFromClient(threads("other"), write());
+    assert.deepStrictEqual(yield* places, []);
+
+    yield* UserInputDrafts.setFromClient(threads("request-1:waiting"), save);
+    assert.deepStrictEqual(yield* places, ["request-1:waiting"]);
+
+    // The survey closes while another answer is being saved: the clean-up comes second.
+    const reading = yield* Deferred.make<void>();
+    const answered = yield* Deferred.make<void>();
+    const saving = yield* UserInputDrafts.setFromClient(
+      {
+        getThreadRecords: () =>
+          Deferred.succeed(reading, undefined).pipe(
+            Effect.andThen(Deferred.await(answered)),
+            Effect.as({ runtimeRequests: [{ id: "request-2", status: "pending" }] }),
+          ),
+      } as unknown as UserInputDrafts.PendingRequestReader,
+      { ...save, requestId: "request-2" },
+    ).pipe(Effect.forkChild);
+    yield* Deferred.await(reading);
+    const clearing = yield* UserInputDrafts.clearFromClient(threads(), {
+      threadId,
+      requestId: "request-2",
+    }).pipe(Effect.forkChild({ startImmediately: true }));
+    yield* Deferred.succeed(answered, undefined);
+    yield* Fiber.join(saving);
+    yield* Fiber.join(clearing);
+    assert.deepStrictEqual(yield* places, ["request-1:waiting"]);
   }).pipe(Effect.provide(UserInputDrafts.layer)),
 );
 

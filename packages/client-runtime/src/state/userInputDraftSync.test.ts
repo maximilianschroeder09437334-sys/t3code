@@ -1,14 +1,17 @@
 import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   UserInputDraftAnswer,
+  UserInputDraftSaveResult,
   UserInputDraftsSnapshot,
 } from "@t3tools/contracts/userInputDrafts";
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 import { makeThreadRequestsResolvedAnnouncer, onThreadRequestsResolved } from "./threadRequests.ts";
 import {
   createUserInputDraftSync,
   USER_INPUT_ECHO_TIMEOUT_MS,
   USER_INPUT_NOTE_DEBOUNCE_MS,
+  type UserInputDraftEditStamp,
   type UserInputDraftTarget,
 } from "./userInputDraftSync.ts";
 
@@ -25,18 +28,29 @@ const ME = "this-device";
 const REMOTE_AT = "2026-12-05T10:00:00.000Z";
 const DEVICE_NOW = Date.parse("2026-12-05T11:00:00.000Z");
 
-function setup(storage?: Map<string, string>) {
+interface Saved extends UserInputDraftEditStamp {
+  readonly requestId: string;
+  readonly answer: UserInputDraftAnswer;
+  readonly reply: (result: UserInputDraftSaveResult | "lost") => Promise<void>;
+}
+
+const settled = async () => {
+  for (let tick = 0; tick < 6; tick++) await Promise.resolve();
+};
+
+function setup(storage?: Map<string, string>, startAt = 0) {
   const local = new Map<string, UserInputDraftAnswer>();
   const pushed: Array<{ questionId: string; answer: UserInputDraftAnswer }> = [];
   const cleared: string[] = [];
   const pushedTo: string[] = [];
   const timers = new Map<number, { run: () => void; at: number }>();
-  let now = 0;
+  const saved: Saved[] = [];
+  let now = startAt;
   let nextTimer = 0;
   const finishers: Array<{ finish: () => void; fail: () => void }> = [];
   const settle = async (end: "finish" | "fail") => {
     finishers.splice(0).forEach((finisher) => finisher[end]());
-    for (let tick = 0; tick < 6; tick++) await Promise.resolve();
+    await settled();
   };
   const sync = createUserInputDraftSync({
     ...(storage && {
@@ -56,6 +70,15 @@ function setup(storage?: Map<string, string>) {
         finishers.push({ finish: resolve, fail: () => reject(new Error("offline")) }),
       );
     },
+    save: (t, answer, { typedAt, sourceId }) =>
+      new Promise((resolve, reject) => {
+        const reply = (result: UserInputDraftSaveResult | "lost") => {
+          if (result === "lost") reject(new Error("offline"));
+          else resolve(result);
+          return settled();
+        };
+        saved.push({ requestId: t.requestId, answer, typedAt, sourceId, reply });
+      }),
     now: () => DEVICE_NOW + now,
     toHostTime: (_environmentId, clientMs) => clientMs,
     clear: async (_environmentId, _threadId, requestId) => void cleared.push(requestId),
@@ -71,6 +94,7 @@ function setup(storage?: Map<string, string>) {
     local,
     pushed,
     pushedTo,
+    saved,
     cleared,
     advance(ms: number) {
       now += ms;
@@ -588,4 +612,147 @@ it("shares confirmed text when no other device wrote, and typing afterwards coun
   sync.receive(environmentId, snapshot("pc", { customAnswer: "new" }));
   expect(local.get("note")).toEqual(typed);
   expect(pushed.at(-1)?.answer).toEqual(typed);
+});
+
+describe("an environment that orders edits by when they were typed", () => {
+  const typed = { customAnswer: "typed here" };
+  const rival = { customAnswer: "typed on the PC" };
+  const at = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(DEVICE_NOW + ms));
+
+  function setupOrdered(storage?: Map<string, string>, startAt?: number) {
+    const client = setup(storage, startAt);
+    client.sync.setEnabled(environmentId, true, true);
+    return {
+      ...client,
+      type(answer: UserInputDraftAnswer, requestId = target.requestId) {
+        client.local.set("note", answer);
+        client.sync.localEdit({ ...target, requestId }, answer, "note");
+      },
+      share: (...args: Parameters<typeof snapshot>) =>
+        client.sync.receive(environmentId, snapshot(...args)),
+      move: () =>
+        client.sync.requestsResolved(environmentId, threadId, ["request-1:waiting"], ["request-1"]),
+    };
+  }
+
+  it.each([
+    { order: "before", sharedAt: 1_000, shown: rival, sent: 0 },
+    { order: "after", sharedAt: -1_000, shown: typed, sent: 1 },
+  ])(
+    "keeps the later of two edits a second apart when this one was typed $order the other",
+    async ({ sharedAt, shown, sent }) => {
+      const storage = new Map<string, string>();
+      const first = setupOrdered(storage);
+      first.type(typed);
+      // The app restarts offline and reconnects a minute later.
+      const next = setupOrdered(storage, 60_000);
+      expect(next.local.get("note")).toEqual(typed);
+      next.share("pc", rival, "note", "request-1", at(sharedAt));
+      expect(next.saved).toHaveLength(sent);
+      await next.saved[0]?.reply({});
+      expect(next.local.get("note")).toEqual(shown);
+      expect(next.saved.map((edit) => edit.typedAt)).toEqual(sent ? [DEVICE_NOW] : []);
+      expect(storage.size).toBe(0);
+    },
+  );
+
+  it("sends the same edit again when the reply was lost, until it shows up", async () => {
+    const storage = new Map<string, string>();
+    const first = setupOrdered(storage);
+    first.type(typed);
+    first.advance(USER_INPUT_NOTE_DEBOUNCE_MS);
+    await first.saved[0]!.reply("lost");
+    first.sync.receive(environmentId, { drafts: [] });
+    expect(first.saved[1]).toMatchObject({ typedAt: DEVICE_NOW, sourceId: ME, answer: typed });
+
+    // The app ends before the second reply. The edit had arrived.
+    const next = setupOrdered(storage, 60_000);
+    next.share(ME, typed, "note", "request-1", at(0));
+    expect(next.saved).toEqual([]);
+    expect(next.local.get("note")).toEqual(typed);
+    expect(storage.size).toBe(0);
+  });
+
+  it("tells red, blue and red again apart, whichever reply comes late", async () => {
+    const storage = new Map<string, string>();
+    const client = setupOrdered(storage);
+    const red = () => ({ customAnswer: "red" });
+    client.share("pc", red());
+    client.type({ customAnswer: "blue" });
+    client.advance(USER_INPUT_NOTE_DEBOUNCE_MS);
+    client.type(red());
+    client.move();
+    expect(client.saved.map((edit) => [edit.requestId, edit.answer.customAnswer])).toEqual([
+      ["request-1", "blue"],
+      ["request-1:waiting", "red"],
+    ]);
+    expect(client.saved[1]!.typedAt).toBeGreaterThan(client.saved[0]!.typedAt);
+    await client.saved[0]!.reply({});
+    client.share(ME, { customAnswer: "blue" }, "note", "request-1:waiting", at(0));
+    expect(client.local.get("note")).toEqual(red());
+    expect(setup(storage).local.get("note")).toEqual(red());
+    await client.saved[1]!.reply({});
+    expect(storage.size).toBe(0);
+  });
+
+  it("sends what was typed just before the survey became its waiting copy, without a snapshot", () => {
+    const client = setupOrdered();
+    client.sync.setFocused(target, true);
+    client.type(typed);
+    client.move();
+    client.sync.setFocused(target, false);
+    client.advance(USER_INPUT_NOTE_DEBOUNCE_MS);
+    expect(client.saved.map((edit) => edit.requestId)).toEqual(["request-1:waiting"]);
+  });
+
+  it("takes the other device's answer once the server calls this one older", async () => {
+    const client = setupOrdered();
+    client.type(typed);
+    client.advance(USER_INPUT_NOTE_DEBOUNCE_MS);
+    client.share("pc", { customAnswer: "before both" }, "note", "request-1", at(-5_000));
+    await client.saved[0]!.reply({ refused: "superseded" });
+    // That answer is not in the snapshot yet, and the one in it is older than this edit.
+    expect(client.local.get("note")).toEqual(typed);
+    client.share("pc", rival, "note", "request-1:waiting", at(100));
+    expect(client.local.get("note")).toEqual(rival);
+    expect(client.saved).toHaveLength(1);
+  });
+
+  it("puts an edit after the text it changed, also when this clock is behind", () => {
+    const client = setupOrdered();
+    client.share("pc", rival, "note", "request-1", at(60_000));
+    client.type(typed);
+    client.advance(USER_INPUT_NOTE_DEBOUNCE_MS);
+    expect(client.saved[0]!.typedAt).toBe(DEVICE_NOW + 60_001);
+  });
+
+  it("does not bring back the answer to a survey that closed meanwhile", async () => {
+    const storage = new Map<string, string>();
+    setupOrdered(storage).type(typed);
+    const next = setupOrdered(storage);
+    next.sync.receive(environmentId, { drafts: [] });
+    await next.saved[0]!.reply({ refused: "closed" });
+    next.sync.receive(environmentId, { drafts: [] });
+    expect(next.saved).toHaveLength(1);
+    expect(storage.size).toBe(0);
+  });
+
+  it("keeps an answer the survey has no room for, and tries an unreadable survey again", async () => {
+    const storage = new Map<string, string>();
+    const client = setupOrdered(storage);
+    client.type(typed);
+    client.advance(USER_INPUT_NOTE_DEBOUNCE_MS);
+    await client.saved[0]!.reply({ refused: "unreadable" });
+    client.advance(USER_INPUT_ECHO_TIMEOUT_MS);
+    expect(client.saved[1]?.typedAt).toBe(client.saved[0]!.typedAt);
+    await client.saved[1]!.reply({ refused: "full" });
+    client.share("pc", rival, "note", "request-1", at(60_000));
+    expect(client.saved).toHaveLength(2);
+    expect(client.local.get("note")).toEqual(typed);
+    expect(setup(storage).local.get("note")).toEqual(typed);
+
+    client.type({ customAnswer: "short" });
+    client.advance(USER_INPUT_NOTE_DEBOUNCE_MS);
+    expect(client.saved[2]?.answer).toEqual({ customAnswer: "short" });
+  });
 });

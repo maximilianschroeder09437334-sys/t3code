@@ -600,6 +600,8 @@ import {
 } from "./threadNotes.ts";
 import {
   UserInputDraftClearInput,
+  UserInputDraftSaveInput,
+  UserInputDraftSaveResult,
   UserInputDraftSetInput,
   UserInputDraftsSnapshot,
 } from "./userInputDrafts.ts";
@@ -647,6 +649,7 @@ export const WS_METHODS = {
   threadNotesDelete: "threadNotes.delete",
   userInputDraftsSubscribe: "userInputDrafts.subscribe",
   userInputDraftsSet: "userInputDrafts.set",
+  userInputDraftsSave: "userInputDrafts.save",
   userInputDraftsClear: "userInputDrafts.clear",
   activityList: "activity.list",
   activitySubscribe: "activity.subscribe",
@@ -2223,6 +2226,11 @@ const WsUserInputDraftsSetRpc = Rpc.make(WS_METHODS.userInputDraftsSet, {
   success: Schema.Struct({}),
   error: EnvironmentAuthorizationError,
 });
+const WsUserInputDraftsSaveRpc = Rpc.make(WS_METHODS.userInputDraftsSave, {
+  payload: UserInputDraftSaveInput,
+  success: UserInputDraftSaveResult,
+  error: EnvironmentAuthorizationError,
+});
 const WsUserInputDraftsClearRpc = Rpc.make(WS_METHODS.userInputDraftsClear, {
   payload: UserInputDraftClearInput,
   success: Schema.Struct({}),
@@ -3381,6 +3389,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsThreadNotesDeleteRpc,
   WsUserInputDraftsSubscribeRpc,
   WsUserInputDraftsSetRpc,
+  WsUserInputDraftsSaveRpc,
   WsUserInputDraftsClearRpc,
   WsActivityListRpc,
   WsActivitySubscribeRpc,

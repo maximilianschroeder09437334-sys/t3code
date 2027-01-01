@@ -4,14 +4,17 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
-import type {
-  UserInputDraft,
-  UserInputDraftClearInput,
-  UserInputDraftSetInput,
-  UserInputDraftsSnapshot,
+import {
+  compareUserInputDraftEdits,
+  type UserInputDraft,
+  type UserInputDraftClearInput,
+  type UserInputDraftSaveResult,
+  type UserInputDraftSetInput,
+  type UserInputDraftsSnapshot,
 } from "@t3tools/contracts/userInputDrafts";
 import { forkParked } from "../serverActivation.ts";
 
@@ -44,33 +47,46 @@ export function pruneUserInputDrafts(
   return capped.length === drafts.length ? drafts : capped;
 }
 
-/** Last write wins per question: the incoming answer replaces that question's stored one. */
+/** `typedAt` is missing for clients that do not order their edits. */
+export type UserInputDraftWrite = UserInputDraftSetInput & { readonly typedAt?: number };
+
+const toIso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
+
+/** The edit typed last wins per question, whichever arrives first. */
 function applyUserInputDraftWrite(
   drafts: ReadonlyArray<UserInputDraft>,
-  input: UserInputDraftSetInput,
-  now: string,
-): ReadonlyArray<UserInputDraft> {
+  input: UserInputDraftWrite,
+  nowMs: number,
+): readonly [UserInputDraftSaveResult, ReadonlyArray<UserInputDraft>] {
   const existing = drafts.find((draft) => matchesRequest(draft, input));
+  const stored = existing?.questions[input.questionId];
+  // Without a typing time the arrival counts. A time in the future would shut out later edits.
+  const at =
+    input.typedAt === undefined
+      ? Math.max(nowMs, stored ? Date.parse(stored.updatedAt) + 1 : 0)
+      : Math.min(input.typedAt, nowMs);
+  const entry = { answer: input.answer, updatedAt: toIso(at), sourceId: input.sourceId };
+  const order = stored ? compareUserInputDraftEdits(entry, stored) : 1;
+  if (order < 0) return [{ refused: "superseded" }, drafts];
+  // The same edit again: its first reply was lost.
+  if (order === 0) return [{}, drafts];
+  const full: readonly [UserInputDraftSaveResult, ReadonlyArray<UserInputDraft>] = [
+    { refused: "full" },
+    drafts,
+  ];
   const questionCount = Object.keys(existing?.questions ?? {}).length;
-  if (
-    existing &&
-    !(input.questionId in existing.questions) &&
-    questionCount >= USER_INPUT_DRAFT_MAX_QUESTIONS
-  ) {
-    return drafts;
-  }
+  if (!stored && questionCount >= USER_INPUT_DRAFT_MAX_QUESTIONS) return full;
   const next: UserInputDraft = {
     threadId: input.threadId,
     requestId: input.requestId,
-    updatedAt: now,
-    questions: {
-      ...existing?.questions,
-      [input.questionId]: { answer: input.answer, updatedAt: now, sourceId: input.sourceId },
-    },
+    updatedAt: toIso(nowMs),
+    questions: { ...existing?.questions, [input.questionId]: entry },
   };
-  // Oversized writes are dropped: the writer keeps its local draft, others just don't see it.
-  if (JSON.stringify(next).length > USER_INPUT_DRAFT_MAX_BYTES) return drafts;
-  return [...drafts.filter((draft) => !matchesRequest(draft, input)), next];
+  if (JSON.stringify(next).length > USER_INPUT_DRAFT_MAX_BYTES) return full;
+  return [
+    input.typedAt === undefined || at === input.typedAt ? {} : { typedAt: at },
+    [...drafts.filter((draft) => !matchesRequest(draft, input)), next],
+  ];
 }
 
 function clearUserInputDraft(
@@ -94,7 +110,7 @@ function moveUserInputDraft(
   const questions = { ...to?.questions };
   for (const [questionId, entry] of Object.entries(from.questions)) {
     const existing = questions[questionId];
-    if (!existing || entry.updatedAt > existing.updatedAt) questions[questionId] = entry;
+    if (!existing || compareUserInputDraftEdits(entry, existing) > 0) questions[questionId] = entry;
   }
   return [
     ...drafts.filter((draft) => draft !== from && draft !== to),
@@ -109,11 +125,16 @@ function moveUserInputDraft(
 export class UserInputDrafts extends Context.Service<
   UserInputDrafts,
   {
-    readonly set: (input: UserInputDraftSetInput) => Effect.Effect<void>;
+    readonly set: (input: UserInputDraftWrite) => Effect.Effect<UserInputDraftSaveResult>;
     /** Idempotent: every client that sees a request resolve clears it. */
     readonly clear: (input: UserInputDraftClearInput) => Effect.Effect<void>;
     /** Hands a request's drafts to the request that replaces it. */
     readonly move: (input: UserInputDraftClearInput, requestId: string) => Effect.Effect<void>;
+    /**
+     * Runs a read of which requests still wait together with the change that follows from it, so a
+     * survey cannot close in between and get its draft back.
+     */
+    readonly exclusive: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
     /** The current drafts first, then the full set after each change. */
     readonly changes: Stream.Stream<UserInputDraftsSnapshot>;
   }
@@ -123,23 +144,28 @@ export class UserInputDrafts extends Context.Service<
 // ends the provider turn that asked.
 const make = Effect.gen(function* () {
   const ref = yield* SubscriptionRef.make<UserInputDraftsSnapshot>({ drafts: [] });
-  const update = Effect.fn("UserInputDrafts.update")(function* (
+  const lock = yield* Semaphore.make(1);
+  const modify = Effect.fn("UserInputDrafts.modify")(function* <A>(
     transform: (
       drafts: ReadonlyArray<UserInputDraft>,
-      now: string,
-    ) => ReadonlyArray<UserInputDraft>,
+      nowMs: number,
+    ) => readonly [A, ReadonlyArray<UserInputDraft>],
   ) {
     const nowMs = yield* Clock.currentTimeMillis;
-    const now = DateTime.formatIso(DateTime.makeUnsafe(nowMs));
-    yield* SubscriptionRef.update(ref, (snapshot) => {
-      const next = pruneUserInputDrafts(transform(snapshot.drafts, now), nowMs);
-      return next === snapshot.drafts ? snapshot : { drafts: next };
+    return yield* SubscriptionRef.modify(ref, (snapshot) => {
+      const [result, changed] = transform(snapshot.drafts, nowMs);
+      const next = pruneUserInputDrafts(changed, nowMs);
+      return [result, next === snapshot.drafts ? snapshot : { drafts: next }] as const;
     });
   });
+  const update = (
+    transform: (drafts: ReadonlyArray<UserInputDraft>) => ReadonlyArray<UserInputDraft>,
+  ) => modify((drafts) => [undefined, transform(drafts)]);
   return UserInputDrafts.of({
     set: Effect.fn("UserInputDrafts.set")(function* (input) {
-      yield* update((drafts, now) => applyUserInputDraftWrite(drafts, input, now));
+      return yield* modify((drafts, nowMs) => applyUserInputDraftWrite(drafts, input, nowMs));
     }),
+    exclusive: lock.withPermit,
     clear: Effect.fn("UserInputDrafts.clear")(function* (input) {
       yield* update((drafts) => clearUserInputDraft(drafts, input));
     }),
@@ -178,6 +204,43 @@ const endDraft = Effect.fn("UserInputDrafts.endDraft")(function* (
     : drafts.clear(input);
 });
 
+const readPendingOrNull = (
+  threads: PendingRequestReader,
+  threadId: UserInputDraftClearInput["threadId"],
+) =>
+  readPendingRequestIds(threads, threadId).pipe(
+    Effect.catch((cause) =>
+      Effect.as(Effect.logDebug("a survey draft's request is unreadable", { cause }), null),
+    ),
+  );
+
+/**
+ * A client's answer. A device that was offline can still hold one for a survey that closed
+ * meanwhile, and one for a survey that became its waiting copy belongs there.
+ */
+export const setFromClient = Effect.fn("UserInputDrafts.setFromClient")(function* (
+  threads: PendingRequestReader,
+  input: UserInputDraftWrite,
+) {
+  const drafts = yield* UserInputDrafts;
+  return yield* drafts.exclusive(
+    Effect.gen(function* () {
+      const pending = yield* readPendingOrNull(threads, input.threadId);
+      // Only a client that orders its edits hears that it should try again.
+      if (pending === null)
+        return input.typedAt === undefined
+          ? yield* drafts.set(input)
+          : { refused: "unreadable" as const };
+      const requestId = [`${input.requestId}${WAITING_SURVEY_ID_SUFFIX}`, input.requestId].find(
+        (id) => pending.includes(id),
+      );
+      return requestId === undefined
+        ? { refused: "closed" as const }
+        : yield* drafts.set({ ...input, requestId });
+    }),
+  );
+});
+
 /**
  * A client's clear. Clients up to .64 also ask for requests they have not heard of yet, so a
  * request that still waits, or cannot be read, keeps its draft.
@@ -186,15 +249,13 @@ export const clearFromClient = Effect.fn("UserInputDrafts.clearFromClient")(func
   threads: PendingRequestReader,
   input: UserInputDraftClearInput,
 ) {
-  const pending = yield* readPendingRequestIds(threads, input.threadId).pipe(
-    Effect.catch((cause) =>
-      Effect.as(
-        Effect.logDebug("keeping a survey draft, its request is unreadable", { cause }),
-        null,
-      ),
-    ),
+  const drafts = yield* UserInputDrafts;
+  yield* drafts.exclusive(
+    Effect.gen(function* () {
+      const pending = yield* readPendingOrNull(threads, input.threadId);
+      if (pending !== null && !pending.includes(input.requestId)) yield* endDraft(input, pending);
+    }),
   );
-  if (pending !== null && !pending.includes(input.requestId)) yield* endDraft(input, pending);
 });
 
 /**
@@ -203,6 +264,7 @@ export const clearFromClient = Effect.fn("UserInputDrafts.clearFromClient")(func
  */
 export const clearResolvedDrafts = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
+  const drafts = yield* UserInputDrafts;
   yield* forkParked(
     Stream.runForEach(engine.streamDomainEvents, (event) =>
       event.type === "runtime-request.updated" &&
@@ -212,6 +274,7 @@ export const clearResolvedDrafts = Effect.gen(function* () {
             Effect.flatMap((pending) =>
               endDraft({ threadId: event.threadId, requestId: event.payload.id }, pending),
             ),
+            drafts.exclusive,
             Effect.catch((cause) =>
               Effect.logDebug("keeping a survey draft, its request is unreadable", { cause }),
             ),

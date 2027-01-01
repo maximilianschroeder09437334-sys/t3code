@@ -4810,9 +4810,16 @@ const layerWsRpc = (
             ),
           [WS_METHODS.userInputDraftsSubscribe]: (_input) => userInputDrafts.changes,
           [WS_METHODS.userInputDraftsSet]: (input) =>
-            userInputDrafts.set(input).pipe(Effect.as({})),
+            UserInputDrafts.setFromClient(orchestrationEngine, input).pipe(
+              Effect.provideService(UserInputDrafts.UserInputDrafts, userInputDrafts),
+              Effect.as({}),
+            ),
+          [WS_METHODS.userInputDraftsSave]: (input) =>
+            UserInputDrafts.setFromClient(orchestrationEngine, input).pipe(
+              Effect.provideService(UserInputDrafts.UserInputDrafts, userInputDrafts),
+            ),
           [WS_METHODS.userInputDraftsClear]: (input) =>
-            UserInputDrafts.clearFromClient(threadManagement, input).pipe(
+            UserInputDrafts.clearFromClient(orchestrationEngine, input).pipe(
               Effect.provideService(UserInputDrafts.UserInputDrafts, userInputDrafts),
               Effect.as({}),
             ),

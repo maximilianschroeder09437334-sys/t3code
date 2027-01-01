@@ -124,15 +124,16 @@ export function useUserInputDraftAnswersKnown(environmentId: EnvironmentId): boo
  * mounted. Servers without the capability are left alone.
  */
 export function useUserInputDraftSyncMount(environmentId: EnvironmentId | null): void {
-  const supported =
-    useEnvironmentServerConfig(environmentId)?.environment.capabilities.userInputDraftSync === true;
+  const capabilities = useEnvironmentServerConfig(environmentId)?.environment.capabilities;
+  const supported = capabilities?.userInputDraftSync === true;
+  const ordering = capabilities?.userInputDraftOrdering === true;
   const connected = useEnvironmentConnection(environmentId).connection?.phase === "connected";
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies a server stream to local drafts
   useEffect(() => {
     if (environmentId === null) return;
-    userInputDraftSync.setEnabled(environmentId, supported);
+    userInputDraftSync.setEnabled(environmentId, supported, ordering);
     if (supported) return observeAnswers(environmentId);
-  }, [environmentId, supported]);
+  }, [environmentId, supported, ordering]);
   // Invalidate once per disconnect. A fresh snapshot can precede the connected phase.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a new connection sends the answers again
   useEffect(() => {

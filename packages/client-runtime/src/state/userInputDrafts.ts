@@ -43,6 +43,12 @@ export function createUserInputDraftSyncClient<R, E>(
       scheduler,
       concurrency,
     }),
+    save: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:user-input-drafts:save",
+      tag: WS_METHODS.userInputDraftsSave,
+      scheduler,
+      concurrency,
+    }),
     clear: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:user-input-drafts:clear",
       tag: WS_METHODS.userInputDraftsClear,
@@ -74,6 +80,26 @@ export function createUserInputDraftSyncClient<R, E>(
       );
       // The command resolves with its failure; the sync must know the write did not arrive.
       if (result._tag === "Failure") throw result.cause;
+    },
+    save: async ({ environmentId, threadId, requestId, questionId }, answer, stamp) => {
+      const result = await runAtomCommand(
+        registry,
+        atoms.save,
+        {
+          environmentId,
+          input: {
+            threadId,
+            requestId,
+            questionId,
+            answer,
+            typedAt: stamp.typedAt,
+            sourceId: stamp.sourceId,
+          },
+        },
+        { reportFailure: false },
+      );
+      if (result._tag === "Failure") throw result.cause;
+      return result.value;
     },
     clear: (environmentId, threadId, requestId) =>
       runAtomCommand(

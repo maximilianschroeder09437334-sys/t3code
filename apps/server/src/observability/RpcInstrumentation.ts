@@ -334,6 +334,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.threadNotesDelete]: "orchestration",
   [WS_METHODS.userInputDraftsSubscribe]: "orchestration",
   [WS_METHODS.userInputDraftsSet]: "orchestration",
+  [WS_METHODS.userInputDraftsSave]: "orchestration",
   [WS_METHODS.userInputDraftsClear]: "orchestration",
   [WS_METHODS.activityList]: "orchestration",
   [WS_METHODS.activitySubscribe]: "orchestration",

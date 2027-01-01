@@ -287,6 +287,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   linkedThreadRefreshes: Schema.optionalKey(Schema.Boolean),
   /** Shares pending question answer drafts between this environment's clients. */
   userInputDraftSync: Schema.optionalKey(Schema.Boolean),
+  /** Answers `userInputDrafts.save`, which orders edits by when they were typed. */
+  userInputDraftOrdering: Schema.optionalKey(Schema.Boolean),
   /** Honors the `agentFeedback` setting; older servers drop it, so hide its switch where absent. */
   agentFeedback: Schema.optionalKey(Schema.Boolean),
   /** Honors the saved `telemetryTier` and serves `server.setTelemetryTier`. */

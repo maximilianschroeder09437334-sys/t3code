@@ -70,15 +70,16 @@ onThreadRequestsResolved(({ environmentId, threadId, pendingRequestIds, resolved
 
 /** Keeps this tab's drafts level with the environment while a question composer is mounted. */
 export function useUserInputDraftSyncMount(environmentId: EnvironmentId): void {
-  const supported =
-    useServerConfigs().get(environmentId)?.environment.capabilities.userInputDraftSync === true;
+  const capabilities = useServerConfigs().get(environmentId)?.environment.capabilities;
+  const supported = capabilities?.userInputDraftSync === true;
+  const ordering = capabilities?.userInputDraftOrdering === true;
   const snapshot = useAtomValue(
     supported ? userInputDraftAtoms.snapshot({ environmentId, input: {} }) : NO_SNAPSHOT_ATOM,
   );
   const value = AsyncResult.getOrElse(snapshot, () => null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies a server stream to local drafts
   useEffect(() => {
-    userInputDraftSync.setEnabled(environmentId, supported);
+    userInputDraftSync.setEnabled(environmentId, supported, ordering);
     if (supported && value) userInputDraftSync.receive(environmentId, value);
-  }, [environmentId, supported, value]);
+  }, [environmentId, supported, ordering, value]);
 }
