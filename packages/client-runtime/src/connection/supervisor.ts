@@ -114,7 +114,8 @@ const OFFLINE_RETRY_MAX_DELAY_MS = 30_000;
 // How long an opened phone app waits for the platform's wakeup before it connects without it.
 const LOST_WAKEUP_AFTER_MS = 250;
 // An attempt this old when the network comes back began without one and may hang until its limit.
-const STUCK_OFFLINE_ATTEMPT_MS = 1_000;
+// Above what a working attempt needs on a slow phone, since the report can come late after opening.
+const STUCK_OFFLINE_ATTEMPT_MS = 2_500;
 const BETTER_ROUTE_CHECK_INTERVAL_MS = 60_000;
 // Each check of a dead route can wait out the full probe timeout, so a route
 // that keeps failing is checked half as often each time, until the network

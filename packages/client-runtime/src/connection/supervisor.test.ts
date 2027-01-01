@@ -306,7 +306,7 @@ it.effect("the returning network restarts an attempt that hangs since the offlin
       network: "offline",
       dialMillis: (dial) => (dial === 1 ? 60_000 : 0),
     });
-    yield* TestClock.adjust("3 seconds");
+    yield* TestClock.adjust("4 seconds");
     expect(client.dials).toBe(1);
     yield* client.reportNetwork("online");
     yield* TestClock.adjust("1 millis");
