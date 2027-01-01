@@ -118,10 +118,12 @@ export function PullRequestSearchInput({
   busy,
   label,
   placeholder,
+  variant,
   onChange,
   onSubmit,
 }: {
   value: string;
+  variant?: "default" | "quiet";
   busy?: boolean;
   label: string;
   placeholder: string;
@@ -134,7 +136,7 @@ export function PullRequestSearchInput({
     if (onSubmit(next) === true) setDraft("");
   };
   return (
-    <InputGroup className="min-w-0 flex-1 **:[input]:h-9 sm:**:[input]:h-8">
+    <InputGroup variant={variant} className="min-w-0 flex-1 **:[input]:h-9 sm:**:[input]:h-8">
       <InputGroupAddon>
         {busy ? <Spinner aria-hidden /> : <SearchIcon aria-hidden />}
       </InputGroupAddon>

@@ -102,6 +102,7 @@ import {
   type PullRequestsSearch,
 } from "./usePullRequestListView";
 import { pullRequestGroups, pullRequestListEntryId } from "./pullRequestListGroups.logic";
+import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { PullRequestListEmptyState } from "./PullRequestListEmptyState";
 import { PullRequestListGhost } from "./PullRequestGhosts";
 import { type PullRequestRowTarget } from "./PullRequestRow";
@@ -1187,7 +1188,9 @@ function PullRequestListPage() {
   const rightPanelAvailable = selectedPullRequestSurface !== null;
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   const [maximized, setMaximized] = useState(false);
-  const rightPanelMaximized = rightPanelState.isOpen && maximized;
+  // A phone has no room for the list beside the panel.
+  const isMobileViewport = useMediaQuery("max-sm");
+  const rightPanelMaximized = rightPanelState.isOpen && (maximized || isMobileViewport);
   if (!rightPanelState.isOpen && maximized) setMaximized(false);
   const toggleRightPanelMaximized = () => {
     if (rightPanelState.isOpen) {
@@ -1319,7 +1322,8 @@ function PullRequestListPage() {
     <PullRequestSearchInput
       value={search.q ?? ""}
       label={gt`Search pull requests`}
-      placeholder={gt`Search pull requests, or label:bug`}
+      placeholder={gt`Search or label:bug`}
+      variant="quiet"
       busy={typedQuery.length > 0 && (!querySettled || showingCarried)}
       onChange={(query) => updateListScope({ q: query || undefined })}
       onSubmit={(query) => openPullRequestReference(query) || submitQuery(query)}
@@ -1352,7 +1356,7 @@ function PullRequestListPage() {
       )}
       data-workspace-titlebar-controls
     >
-      {rightPanelState.isOpen ? (
+      {rightPanelState.isOpen && !isMobileViewport ? (
         <RightPanelMaximizeControl
           maximized={rightPanelMaximized}
           onToggle={toggleRightPanelMaximized}
@@ -1411,6 +1415,9 @@ function PullRequestListPage() {
           loadingMore={loadingMore}
           onClearQuery={() => updateListScope({ q: undefined })}
           onLoadMore={loadMore}
+          {...(search.involvement === "all"
+            ? {}
+            : { onShowEveryone: () => updateListScope({ involvement: "all" }) })}
         />
       ) : (
         <PullRequestListGroups
