@@ -27,7 +27,12 @@ export function ClaimSummary({ job }: { job: DisplayClaim }) {
       <div className="text-xs text-muted-foreground wrap-anywhere">
         <div>{job.what || job.owner}</div>
         <T>Past its planned end, may be done</T>
-        {overdue && ` · ${overdue}`}
+        {overdue && (
+          <>
+            {" · "}
+            <span className="whitespace-nowrap">{overdue}</span>
+          </>
+        )}
       </div>
     );
   }
