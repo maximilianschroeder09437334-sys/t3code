@@ -405,6 +405,15 @@ it.effect("an open phone app keeps trying while the offline report stays", () =>
   }),
 );
 
+/** Waits for the next try and returns how long that took, at most a minute. */
+const nextPause = Effect.fnUntraced(function* (client: { readonly dials: number }) {
+  const dials = client.dials;
+  let waited = 0;
+  for (; client.dials === dials && waited < 60_000; waited += 10)
+    yield* TestClock.adjust("10 millis");
+  return waited;
+});
+
 it.effect.each([
   { client: "an open phone app", app: "active", httpStatus: undefined, quickTries: 15 },
   {
@@ -422,28 +431,57 @@ it.effect.each([
       refusedDials: Number.POSITIVE_INFINITY,
       httpStatus: options.httpStatus,
     });
-    const nextPause = Effect.gen(function* () {
-      const dials = client.dials;
-      let waited = 0;
-      for (; client.dials === dials; waited += 10) yield* TestClock.adjust("10 millis");
-      return waited;
-    });
     // The second opening shows that the quick tries start again.
     for (let opening = 0; opening < 2; opening += 1) {
       yield* client.wake("application-active-long");
       yield* TestClock.adjust("1 millis");
       for (let pause = 1; pause <= options.quickTries; pause += 1) {
-        expect(yield* nextPause).toBeLessThanOrEqual(1_010);
+        expect(yield* nextPause(client)).toBeLessThanOrEqual(1_010);
       }
       for (let pause = 0; pause < 20; pause += 1) {
-        const waited = yield* nextPause;
+        const waited = yield* nextPause(client);
         // The third pause of the old pace is one to two seconds, every later one two to four.
-        expect(waited).toBeGreaterThanOrEqual(
-          options.quickTries === 2 && pause === 0 ? 990 : 1_990,
-        );
-        expect(waited).toBeLessThanOrEqual(4_010);
+        const isThird = options.quickTries === 2 && pause === 0;
+        expect(waited).toBeGreaterThanOrEqual(isThird ? 990 : 1_990);
+        expect(waited).toBeLessThanOrEqual(isThird ? 2_010 : 4_010);
       }
     }
+  }),
+);
+
+it.effect("a freshly started phone app without a wakeup never waits for minutes", () =>
+  Effect.gen(function* () {
+    const client = yield* makeOfflineClient({
+      app: "active",
+      network: "online",
+      refusedDials: Number.POSITIVE_INFINITY,
+    });
+    expect(client.dials).toBe(1);
+    for (let pause = 1; pause <= 35; pause += 1) {
+      expect(yield* nextPause(client)).toBeLessThanOrEqual(pause <= 15 ? 1_010 : 4_010);
+    }
+  }),
+);
+
+it.effect("an open phone app under an offline report spares a server that turns it away", () =>
+  Effect.gen(function* () {
+    const client = yield* makeOfflineClient({
+      app: "active",
+      network: "offline",
+      refusedDials: Number.POSITIVE_INFINITY,
+      httpStatus: 503,
+    });
+    if (client.dials === 0) yield* nextPause(client);
+    expect(client.dials).toBe(1);
+    // Eight tries at the usual quick pace: half to all of 0.5, 1, 2, and then 4 seconds.
+    for (const ceiling of [500, 1_000, 2_000, 4_000, 4_000, 4_000, 4_000, 4_000]) {
+      const waited = yield* nextPause(client);
+      expect(waited).toBeGreaterThanOrEqual(ceiling / 2 - 10);
+      expect(waited).toBeLessThanOrEqual(ceiling + 10);
+    }
+    const ninth = yield* nextPause(client);
+    expect(ninth).toBeGreaterThanOrEqual(29_990);
+    expect(ninth).toBeLessThanOrEqual(30_010);
   }),
 );
 
