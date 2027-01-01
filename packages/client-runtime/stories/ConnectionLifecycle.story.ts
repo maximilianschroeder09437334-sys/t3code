@@ -952,6 +952,8 @@ describe("Spec: Connection Lifecycle, Routing, Wakeups, and Registry", () => {
           httpRequests: { pathname: "/oauth/token", increased: true },
         }),
 
+        // An open phone app would keep the attempt.
+        Story.do("the app is left", (state) => state.platform.appState.set("background")),
         Story.Network.setStatus("offline"),
         Story.Client.awaitPhase(setupTimeoutBox, "offline"),
         Connection.setOAuthTokenBehavior(setupTimeoutBox, "ok"),

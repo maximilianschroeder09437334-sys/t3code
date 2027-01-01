@@ -71,6 +71,11 @@ export function presentConnectionState(
       awaitingApproval: true,
     };
   }
+  // An open phone app keeps trying through an offline report. Showing each try would swap a
+  // steady "Offline" for an endless "Reconnecting" in airplane mode.
+  if (state.network === "offline" && (state.phase === "connecting" || state.phase === "backoff")) {
+    return { phase: "offline", error: null, traceId: null };
+  }
   switch (state.phase) {
     case "available":
       return { phase: "available", error: null, traceId: null };

@@ -108,6 +108,13 @@ const CONNECTS_AFTER_USE_MS = 30_000;
 // An open phone app tries this soon although the device reports offline. The report can stay
 // wrong, above all behind a VPN that is still starting, and no "online" may follow.
 const OFFLINE_RETRY_DELAY_MS = 1_000;
+// After this many failures under an offline report it is probably right, so tries get rarer.
+const OFFLINE_FAST_RETRIES = 8;
+const OFFLINE_RETRY_MAX_DELAY_MS = 30_000;
+// How long an opened phone app waits for the platform's wakeup before it connects without it.
+const LOST_WAKEUP_AFTER_MS = 250;
+// An attempt this old when the network comes back began without one and may hang until its limit.
+const STUCK_OFFLINE_ATTEMPT_MS = 1_000;
 const BETTER_ROUTE_CHECK_INTERVAL_MS = 60_000;
 // Each check of a dead route can wait out the full probe timeout, so a route
 // that keeps failing is checked half as often each time, until the network
@@ -447,8 +454,6 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           track();
           if (!wasClosed || appClosed) return;
           Queue.offerUnsafe(appOpenings, SubscriptionRef.getUnsafe(state));
-          // The platform's wakeup normally follows, but nothing else would end the wait.
-          if (waitsForOpening) Queue.offerUnsafe(signals, { _tag: "ConnectRequested" });
         });
         const stopUse = onBackgroundUseChange(() => {
           const wasUnused = unusedSinceMs !== null;
@@ -1190,6 +1195,8 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     // network returning restarts it in case it stalled meanwhile.
     let deviceOffline =
       target._tag === "PrimaryConnectionTarget" && (yield* connectivity.status) === "offline";
+    const startedAt = yield* Clock.currentTimeMillis;
+    let phoneOffline = (yield* Ref.get(intent)).network === "offline";
     for (;;) {
       const next = yield* Queue.take(signals);
       switch (next._tag) {
@@ -1204,8 +1211,14 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           break;
         case "NetworkChanged":
           if (target._tag !== "PrimaryConnectionTarget") {
-            if (next.network === "offline" && !ignoreOffline) {
-              return false;
+            if (next.network === "offline") {
+              if (!ignoreOffline && !isPhoneAppOpen()) return false;
+              phoneOffline = true;
+            } else if (phoneOffline && isPhoneAppOpen()) {
+              phoneOffline = false;
+              if ((yield* Clock.currentTimeMillis) - startedAt >= STUCK_OFFLINE_ATTEMPT_MS) {
+                return true;
+              }
             }
           } else if (next.network === "offline") {
             deviceOffline = true;
@@ -1608,9 +1621,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     ignoreOffline: boolean,
   ) {
     const setupTimeout =
-      (yield* Ref.getAndUpdate(resumeShortAttempts, (left) => Math.max(0, left - 1))) > 0
-        ? resumeEstablishmentTimeout
-        : establishmentTimeout;
+      (yield* Ref.get(resumeShortAttempts)) > 0 ? resumeEstablishmentTimeout : establishmentTimeout;
     const ledWithLastRoute = Option.isSome(yield* Ref.get(lastRouteId));
     const pending = replacement;
     const seamless = replacementReady;
@@ -1695,6 +1706,8 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       } satisfies AttemptOutcome;
     }
     if (establishment._tag === "TimedOut") {
+      // An attempt that fails at once, as behind a VPN that is still starting, costs no time.
+      yield* Ref.update(resumeShortAttempts, (left) => Math.max(0, left - 1));
       return {
         _tag: "Failure",
         established: false,
@@ -1715,7 +1728,10 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
 
     const active = establishment.exit.value;
     const currentIntent = yield* Ref.get(intent);
-    if (!currentIntent.desired || (currentIntent.network === "offline" && !ignoreOffline)) {
+    if (
+      !currentIntent.desired ||
+      (currentIntent.network === "offline" && !ignoreOffline && !isPhoneAppOpen())
+    ) {
       return {
         _tag: "Interrupted",
         established: false,
@@ -1900,6 +1916,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       if (!currentIntent.desired) {
         resetRetryLadder();
         latestFailure = null;
+        triesOffline = false;
         yield* clearLease;
         yield* setState(availableState(currentIntent, generation));
         yield* waitForSignal;
@@ -1911,7 +1928,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         replacing || retryRequested || (triesOffline && currentIntent.network === "offline");
       triesOffline = false;
       if (currentIntent.network === "offline" && !ignoreOffline) {
-        waitsForOpening = true;
+        waitsForOpening = !isPhoneAppOpen();
         yield* clearLease;
         yield* setState(offlineState(currentIntent, generation, failureCount + 1, latestFailure));
         // A closed app gets no timer, which would only cost battery.
@@ -2035,8 +2052,10 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       if (!awaitingApproval) backoffFailures += 1;
       // Without a wakeup nothing else marks the app as open.
       const keepsTryingOffline: boolean =
-        ignoreOffline && currentIntent.network === "offline" && isPhoneAppOpen();
-      const fastRetry = keepsTryingOffline || (yield* Ref.get(foregroundFastRetry));
+        (yield* Ref.get(intent)).network === "offline" && isPhoneAppOpen();
+      const fastRetry = keepsTryingOffline
+        ? backoffFailures <= OFFLINE_FAST_RETRIES
+        : yield* Ref.get(foregroundFastRetry);
       // Use the first jittered delay once without resetting the ladder. Even a wake during
       // every failed attempt must leave a full backoff between accelerated retries.
       retryAfterWake =
@@ -2057,7 +2076,14 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
                 APPROVAL_PENDING_RETRY_DELAY_MS,
                 retryDelayMs(backoffFailures - 1, yield* Random.next, fastRetry),
               )
-            : retryDelayMs(retryAfterWake ? 0 : backoffFailures - 1, yield* Random.next, fastRetry);
+            : Math.min(
+                retryDelayMs(
+                  retryAfterWake ? 0 : backoffFailures - 1,
+                  yield* Random.next,
+                  fastRetry,
+                ),
+                keepsTryingOffline ? OFFLINE_RETRY_MAX_DELAY_MS : RETRY_MAX_DELAY_MS,
+              );
       pendingRetry = Option.map(attemptSpan, (previousAttempt) => ({
         previousAttempt,
         failureCount,
@@ -2199,6 +2225,14 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
             "connection.network": found.network,
             "connection.attempt": found.attempt,
           }),
+        ),
+      ),
+      // The platform's wakeup normally ends the wait first. A second signal beside it would only
+      // restart the attempt, so this one steps in when the wakeup did not come.
+      Effect.andThen(Effect.sleep(LOST_WAKEUP_AFTER_MS)),
+      Effect.andThen(
+        Effect.suspend(() =>
+          waitsForOpening && isPhoneAppOpen() ? signal({ _tag: "ConnectRequested" }) : Effect.void,
         ),
       ),
       Effect.forever,

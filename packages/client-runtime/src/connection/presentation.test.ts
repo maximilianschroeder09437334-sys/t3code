@@ -95,6 +95,13 @@ describe("connection presentation", () => {
   });
 
   it("distinguishes initial connection, reconnect, and retry errors", () => {
+    for (const phase of ["connecting", "backoff"] as const) {
+      expect(presentConnectionState(supervisorState({ phase, network: "offline" }))).toEqual({
+        phase: "offline",
+        error: null,
+        traceId: null,
+      });
+    }
     expect(presentConnectionState(supervisorState({ phase: "connecting", attempt: 1 }))).toEqual({
       phase: "connecting",
       error: null,

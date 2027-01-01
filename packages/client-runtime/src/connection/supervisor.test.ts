@@ -140,6 +140,8 @@ const makeOfflineClient = Effect.fnUntraced(function* (options: {
   readonly app: "active" | "background" | undefined;
   readonly network: NetworkStatus;
   readonly refusedDials?: number;
+  /** How long the given dial takes. At once when absent. */
+  readonly dialMillis?: (dial: number) => number;
 }) {
   const wakeups = yield* Queue.unbounded<ConnectionWakeups.ConnectionWakeup>();
   const networks = yield* Queue.unbounded<NetworkStatus>();
@@ -193,6 +195,8 @@ const makeOfflineClient = Effect.fnUntraced(function* (options: {
           Effect.gen(function* () {
             client.dials += 1;
             const dial = client.dials;
+            const millis = options.dialMillis?.(dial) ?? 0;
+            if (millis > 0) yield* Effect.sleep(millis);
             if (dial <= (options.refusedDials ?? 0)) {
               return yield* new ConnectionTransientError({
                 reason: "network",
@@ -257,8 +261,72 @@ it.effect("opening the phone app ends an offline wait even if its wakeup gets lo
   Effect.gen(function* () {
     const client = yield* makeOfflineClient({ app: "background", network: "offline" });
     yield* client.setApp("active");
-    yield* TestClock.adjust("1 millis");
+    yield* TestClock.adjust("250 millis");
     expect(yield* client.phase).toBe("connected");
+  }),
+);
+
+it.effect("opening the phone app starts a single attempt", () =>
+  Effect.gen(function* () {
+    const client = yield* makeOfflineClient({
+      app: "background",
+      network: "offline",
+      dialMillis: () => 600,
+    });
+    yield* client.setApp("active");
+    yield* TestClock.adjust("20 millis");
+    yield* client.wake("application-active-long");
+    yield* TestClock.adjust("100 millis");
+    yield* client.reportNetwork("online");
+    yield* TestClock.adjust("501 millis");
+    expect(client.dials).toBe(1);
+    expect(yield* client.phase).toBe("connected");
+  }),
+);
+
+it.effect("an offline report during an attempt leaves it running in an open phone app", () =>
+  Effect.gen(function* () {
+    const client = yield* makeOfflineClient({
+      app: "active",
+      network: "online",
+      dialMillis: () => 800,
+    });
+    yield* TestClock.adjust("200 millis");
+    yield* client.reportNetwork("offline");
+    yield* TestClock.adjust("600 millis");
+    expect(client.dials).toBe(1);
+    expect(yield* client.phase).toBe("connected");
+  }),
+);
+
+it.effect("the returning network restarts an attempt that hangs since the offline time", () =>
+  Effect.gen(function* () {
+    const client = yield* makeOfflineClient({
+      app: "active",
+      network: "offline",
+      dialMillis: (dial) => (dial === 1 ? 60_000 : 0),
+    });
+    yield* TestClock.adjust("3 seconds");
+    expect(client.dials).toBe(1);
+    yield* client.reportNetwork("online");
+    yield* TestClock.adjust("1 millis");
+    expect(client.dials).toBe(2);
+    expect(yield* client.phase).toBe("connected");
+  }),
+);
+
+it.effect("an open phone app in airplane mode tries rarely after the first minute", () =>
+  Effect.gen(function* () {
+    const client = yield* makeOfflineClient({
+      app: "active",
+      network: "offline",
+      refusedDials: Number.POSITIVE_INFINITY,
+    });
+    yield* TestClock.adjust("1 minute");
+    const dials = client.dials;
+    yield* TestClock.adjust("1 hour");
+    expect(client.dials - dials).toBeGreaterThan(100);
+    expect(client.dials - dials).toBeLessThanOrEqual(241);
   }),
 );
 
@@ -270,6 +338,7 @@ it.effect("an open phone app keeps trying while the offline report stays", () =>
       refusedDials: 3,
     });
     yield* client.setApp("active");
+    yield* client.wake("application-active-long");
     yield* TestClock.adjust("1 millis");
     expect(client.dials).toBe(1);
     // The quick delays of an opened app: at most 0.5, 1, and 2 seconds.
@@ -329,7 +398,7 @@ it.effect("opening a phone app that rested connects even if its wakeup gets lost
     yield* TestClock.adjust("5 minutes");
     expect(client.dials).toBe(1);
     yield* client.setApp("active");
-    yield* TestClock.adjust("1 millis");
+    yield* TestClock.adjust("250 millis");
     expect(client.dials).toBe(2);
     expect(yield* client.phase).toBe("connected");
   }),
