@@ -105,6 +105,8 @@ interface AwaitedEcho {
 }
 
 const STORAGE_KEY = "t3:pending-survey-edits:v1";
+// Apart from the edits still to be sent: an app version that does not know these would send them.
+const SAVED_STORAGE_KEY = "t3:saved-survey-edits:v1";
 // Without the wire limits: a note too long to share must still survive a reload.
 const StoredEdit = Schema.Struct({
   target: Schema.Struct({
@@ -159,19 +161,33 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
   // Moving to a waiting copy preserves the answer object. A new edit replaces it.
   // Keep the original edit time for conflict resolution and the marker off disk.
   const restored = new WeakSet<UserInputDraftAnswer>();
-  function persist() {
+  /**
+   * Edits an environment that orders them has stored, by `rootFieldKey`, until their survey ends.
+   * It keeps drafts in memory only, so after its restart this is the one copy left.
+   */
+  const saved = new Map<string, PendingWrite>();
+  /** Saved edits from an earlier app run that the environment was not asked about yet. */
+  const toOffer = new Set<string>();
+
+  function store(key: string, edits: ReadonlyMap<string, PendingWrite>) {
     if (!ports.storage) return;
     try {
       const storage = ports.storage();
-      if (pending.size === 0) storage.removeItem(STORAGE_KEY);
+      if (edits.size === 0) storage.removeItem(key);
       else
         storage.setItem(
-          STORAGE_KEY,
-          JSON.stringify([...pending.values()].map(({ cancel: _, ...edit }) => edit)),
+          key,
+          JSON.stringify([...edits.values()].map(({ cancel: _, ...edit }) => edit)),
         );
     } catch {
       // Storage can be blocked or full. In-memory sync still works.
     }
+  }
+  const persist = () => store(STORAGE_KEY, pending);
+
+  function dropSaved(key: string) {
+    toOffer.delete(key);
+    if (saved.delete(key)) store(SAVED_STORAGE_KEY, saved);
   }
 
   function forget(write: PendingWrite) {
@@ -183,18 +199,17 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
     persist();
   }
 
-  function restore() {
-    let edits: unknown;
+  function readStored(key: string): ReadonlyArray<typeof StoredEdit.Type> {
     try {
-      const stored = ports.storage?.().getItem(STORAGE_KEY);
-      if (!stored) return;
-      edits = JSON.parse(stored);
+      const edits: unknown = JSON.parse(ports.storage?.().getItem(key) ?? "[]");
+      return Array.isArray(edits) ? edits.filter((edit) => isStoredEdit(edit)) : [];
     } catch {
-      return;
+      return [];
     }
-    if (!Array.isArray(edits)) return;
-    for (const edit of edits) {
-      if (!isStoredEdit(edit)) continue;
+  }
+
+  function restore() {
+    for (const edit of readStored(STORAGE_KEY)) {
       const write = { ...edit, cancel: null };
       restored.add(write.answer);
       const key = rootFieldKey(write.target);
@@ -202,6 +217,12 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
       unsent.set(key, write);
       if (write.typedAt !== undefined) newestStamps.set(key, stamp(write));
       ports.writeLocal(write.target, shareableAnswer(write.answer));
+    }
+    // Not shown: the survey may have closed, or another device may have answered since.
+    for (const edit of readStored(SAVED_STORAGE_KEY)) {
+      const key = rootFieldKey(edit.target);
+      saved.set(key, { ...edit, cancel: null });
+      toOffer.add(key);
     }
   }
   restore();
@@ -345,6 +366,10 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
           } else {
             if (typedAt !== undefined) newestStamps.set(key, { typedAt, sourceId: edit.sourceId });
             forget(latest);
+            if (refused === undefined) {
+              saved.set(key, { ...latest, typedAt: typedAt ?? edit.typedAt });
+              store(SAVED_STORAGE_KEY, saved);
+            }
           }
         },
         () => {
@@ -363,6 +388,30 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
         if (latest && snapshots.get(environmentId) !== snapshotAtSend) resend(latest);
         reconcile(environmentId);
       });
+  }
+
+  /**
+   * Drops saved edits another device has replaced. After a restart of this app it also gives the
+   * environment the ones it lacks. Accepted ones come back in its next snapshot, which shows them
+   * here like anyone's answer.
+   */
+  function checkSaved(environmentId: EnvironmentId): void {
+    if (!ordered.has(environmentId)) return;
+    for (const [key, edit] of saved) {
+      if (edit.target.environmentId !== environmentId) continue;
+      const shared = sharedAnswer(edit.target)?.entry;
+      const order = shared ? compareUserInputDraftEdits(shared, stampOf(stamp(edit))) : -1;
+      if (order > 0) dropSaved(key);
+      if (!toOffer.delete(key) || order === 0) continue;
+      const again = () => {
+        if (saved.get(key) === edit) toOffer.add(key);
+      };
+      void ports.save(edit.target, edit.answer, stamp(edit)).then(({ refused }) => {
+        if (refused === "unreadable") again();
+        else if ((refused === "closed" || refused === "superseded") && saved.get(key) === edit)
+          dropSaved(key);
+      }, again);
+    }
   }
 
   const echoArrived = (snapshot: UserInputDraftsSnapshot, echo: AwaitedEcho) => {
@@ -507,6 +556,7 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
       };
       pending.set(rootFieldKey(target), write);
       persist();
+      dropSaved(rootFieldKey(target));
       if (!enabled.has(target.environmentId) || !isShareable(write.answer)) {
         writes.delete(key);
         unsent.set(rootFieldKey(target), write);
@@ -598,6 +648,7 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
       for (const write of unsent.values()) {
         if (write.target.environmentId === environmentId) resend(write);
       }
+      checkSaved(environmentId);
       reconcile(environmentId);
     },
 
@@ -630,6 +681,17 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
           resolved.has(echo.target.requestId)
         ) {
           releaseEcho(key);
+        }
+      }
+      for (const [key, { target }] of saved) {
+        const rootId = surveyRootRequestId(target.requestId);
+        if (
+          target.environmentId === environmentId &&
+          target.threadId === threadId &&
+          resolvedRequestIds.some((id) => surveyRootRequestId(id) === rootId) &&
+          !pendingRequestIds.some((id) => surveyRootRequestId(id) === rootId)
+        ) {
+          dropSaved(key);
         }
       }
       for (const [key, write] of pending) {

@@ -617,6 +617,7 @@ it("shares confirmed text when no other device wrote, and typing afterwards coun
 describe("an environment that orders edits by when they were typed", () => {
   const typed = { customAnswer: "typed here" };
   const rival = { customAnswer: "typed on the PC" };
+  const waitsToBeSent = (storage: Map<string, string>) => storage.has("t3:pending-survey-edits:v1");
   const at = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(DEVICE_NOW + ms));
 
   function setupOrdered(storage?: Map<string, string>, startAt?: number) {
@@ -652,7 +653,7 @@ describe("an environment that orders edits by when they were typed", () => {
       await next.saved[0]?.reply({});
       expect(next.local.get("note")).toEqual(shown);
       expect(next.saved.map((edit) => edit.typedAt)).toEqual(sent ? [DEVICE_NOW] : []);
-      expect(storage.size).toBe(0);
+      expect(waitsToBeSent(storage)).toBe(false);
     },
   );
 
@@ -670,7 +671,7 @@ describe("an environment that orders edits by when they were typed", () => {
     next.share(ME, typed, "note", "request-1", at(0));
     expect(next.saved).toEqual([]);
     expect(next.local.get("note")).toEqual(typed);
-    expect(storage.size).toBe(0);
+    expect(waitsToBeSent(storage)).toBe(false);
   });
 
   it("tells red, blue and red again apart, whichever reply comes late", async () => {
@@ -692,7 +693,7 @@ describe("an environment that orders edits by when they were typed", () => {
     expect(client.local.get("note")).toEqual(red());
     expect(setup(storage).local.get("note")).toEqual(red());
     await client.saved[1]!.reply({});
-    expect(storage.size).toBe(0);
+    expect(waitsToBeSent(storage)).toBe(false);
   });
 
   it("sends what was typed just before the survey became its waiting copy, without a snapshot", () => {
@@ -734,7 +735,7 @@ describe("an environment that orders edits by when they were typed", () => {
     await next.saved[0]!.reply({ refused: "closed" });
     next.sync.receive(environmentId, { drafts: [] });
     expect(next.saved).toHaveLength(1);
-    expect(storage.size).toBe(0);
+    expect(waitsToBeSent(storage)).toBe(false);
   });
 
   it("keeps an answer the survey has no room for, and tries an unreadable survey again", async () => {
@@ -754,5 +755,47 @@ describe("an environment that orders edits by when they were typed", () => {
     client.type({ customAnswer: "short" });
     client.advance(USER_INPUT_NOTE_DEBOUNCE_MS);
     expect(client.saved[2]?.answer).toEqual({ customAnswer: "short" });
+  });
+
+  async function savedThenRestarted() {
+    const storage = new Map<string, string>();
+    const first = setupOrdered(storage);
+    first.type(typed);
+    first.advance(USER_INPUT_NOTE_DEBOUNCE_MS);
+    await first.saved[0]!.reply({});
+    return { storage, next: setupOrdered(storage, 60_000) };
+  }
+
+  it("gives a restarted server the answer it forgot, and shows it once it is back", async () => {
+    const { storage, next } = await savedThenRestarted();
+    expect(next.local.get("note")).toBeUndefined();
+    next.sync.receive(environmentId, { drafts: [] });
+    await next.saved[0]!.reply({ refused: "unreadable" });
+    next.sync.receive(environmentId, { drafts: [] });
+    expect(next.saved.map((edit) => edit.typedAt)).toEqual([DEVICE_NOW, DEVICE_NOW]);
+    await next.saved[1]!.reply({});
+    // Every app run has its own id, so this one takes it like another device's answer.
+    next.share("earlier-run", typed, "note", "request-1:waiting", at(0));
+    expect(next.local.get("note")).toEqual(typed);
+    expect(next.saved).toHaveLength(2);
+
+    next.sync.requestsResolved(environmentId, threadId, ["request-1:waiting"], ["request-1"]);
+    expect(storage.size).toBe(1);
+    next.sync.requestsResolved(environmentId, threadId, [], ["request-1", "request-1:waiting"]);
+    expect(storage.size).toBe(0);
+  });
+
+  it("does not bring a saved answer back to a closed survey or over a newer one", async () => {
+    const closed = await savedThenRestarted();
+    closed.next.sync.receive(environmentId, { drafts: [] });
+    await closed.next.saved[0]!.reply({ refused: "closed" });
+    expect(closed.next.local.get("note")).toBeUndefined();
+    expect(closed.storage.size).toBe(0);
+
+    const replaced = await savedThenRestarted();
+    replaced.next.share("pc", rival, "note", "request-1", at(1_000));
+    expect(replaced.next.saved).toEqual([]);
+    expect(replaced.next.local.get("note")).toEqual(rival);
+    expect(replaced.storage.size).toBe(0);
   });
 });
