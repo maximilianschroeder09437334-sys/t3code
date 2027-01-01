@@ -16,7 +16,7 @@ export const ComputeClaimHolder = Schema.Struct({
   vramGb: Schema.optional(Schema.Number),
   progress: Schema.optional(NonNegativeInt),
   startedAt: NonNegativeInt,
-  /** When the claim expects to be done; the claim lapses shortly after this. */
+  /** Estimated finish. An overdue job keeps its original estimate until extended. */
   etaAt: NonNegativeInt,
 });
 export type ComputeClaimHolder = typeof ComputeClaimHolder.Type;
@@ -59,6 +59,8 @@ export const ComputeClaimSnapshot = Schema.Struct({
   claim: Schema.NullOr(ComputeClaimHolder),
   /** All active jobs, including simultaneous shared claims. Older servers send only claim. */
   claims: Schema.optional(Schema.Array(ComputeClaimHolder)),
+  /** Past the booking grace period. Display only, never a holder or Stop target. */
+  overdue: Schema.optional(Schema.Array(ComputeClaimHolder)),
   queue: Schema.Array(ComputeClaimWaiter),
   gaming: ComputeClaimGamingWindow,
   stopRequest: Schema.NullOr(ComputeClaimStopRequest),
@@ -76,7 +78,7 @@ export const ComputeClaimSetGamingInput = Schema.Struct({
 export type ComputeClaimSetGamingInput = typeof ComputeClaimSetGamingInput.Type;
 
 export const ComputeClaimStopResult = Schema.Struct({
-  /** Threads that received the Stop message: the claimer and each queued thread. */
+  /** Confirmed holders and queued threads that received the Stop message. */
   notifiedThreadIds: Schema.Array(Schema.String),
   holdUntil: NonNegativeInt,
 });

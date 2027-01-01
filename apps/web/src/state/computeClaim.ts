@@ -34,10 +34,7 @@ export function useComputeClaimRows(environmentId: EnvironmentId): ComputeClaimR
   return useAtomValue(computeClaimRowsAtom(environmentId));
 }
 
-export function stopComputeClaim(
-  environmentId: EnvironmentId,
-  mode: ComputeClaimStopMode,
-): Promise<unknown> {
+export function stopComputeClaim(environmentId: EnvironmentId, mode: ComputeClaimStopMode) {
   return runAtomCommand(appAtomRegistry, computeClaimEnvironment.stop, {
     environmentId,
     input: { mode },

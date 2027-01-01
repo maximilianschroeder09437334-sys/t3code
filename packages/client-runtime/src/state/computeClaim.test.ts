@@ -76,6 +76,12 @@ it("shows a subagent's claim on its nearest listed ancestor until the claim ends
   registry.set(threads, [...registry.get(threads), thread("new")]);
   expect(registry.get(rowsAtom)).toBe(rows);
 
+  const late = { ...claimedBy(), overdue: claimedBy("grandchild").claims! };
+  registry.set(snapshots, [{ environmentId: pc, snapshot: late }]);
+  expect(claimsForThread(late, "owner", registry.get(rowsAtom))).toMatchObject([
+    { threadId: "grandchild", unconfirmed: true },
+  ]);
+
   registry.set(snapshots, [{ environmentId: pc, snapshot: claimedBy() }]);
   expect(registry.get(rowsAtom)).toEqual({});
   dispose();

@@ -1,11 +1,13 @@
 import { T, Var, useGT } from "gt-react";
 import {
+  claimJobKey,
+  claimOverdueBy,
   claimsForThread,
+  type DisplayClaim,
   formatClaimResources,
   formatClaimElapsed,
   formatClaimClock,
 } from "@t3tools/client-runtime/state/compute-claim-view";
-import type { ComputeClaimHolder } from "@t3tools/contracts/computeClaim";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useEffect } from "react";
 import { UsageMeter } from "../ui/UsageMeter";
@@ -16,10 +18,24 @@ import { useComputeClaimRows, useComputeClaimSnapshots } from "../../state/compu
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 
-export function ClaimSummary({ job }: { job: ComputeClaimHolder }) {
+export function ClaimSummary({ job }: { job: DisplayClaim }) {
   const gt = useGT();
   const now = Date.parse(useNowMinute() + ":00Z");
-  const overdue = job.etaAt <= now;
+  const overdue = claimOverdueBy(job.etaAt, now);
+  if (job.unconfirmed) {
+    return (
+      <div className="text-xs text-muted-foreground wrap-anywhere">
+        <div>{job.what || job.owner}</div>
+        <T>Past its planned end, may be done</T>
+        {overdue && (
+          <>
+            {" · "}
+            <span className="whitespace-nowrap">{overdue}</span>
+          </>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="flex min-w-0 flex-col gap-2 text-xs tabular-nums">
       <div className="flex flex-col gap-1.5">
@@ -56,7 +72,7 @@ export function ClaimSummary({ job }: { job: ComputeClaimHolder }) {
             <span className="sr-only">
               <T>Estimated finish</T>{" "}
             </span>
-            {formatClaimClock(job.etaAt)} {overdue ? <T>overdue</T> : <T>est.</T>}
+            {formatClaimClock(job.etaAt)} {overdue ? gt`${{ overdue }} overdue` : <T>est.</T>}
           </span>
           <span className="ml-auto text-foreground">
             <T>
@@ -91,23 +107,35 @@ function ActiveClaim({
   jobs,
   onOpenChange,
 }: {
-  jobs: readonly ComputeClaimHolder[];
+  jobs: readonly DisplayClaim[];
   onOpenChange?: ((open: boolean) => void) | undefined;
 }) {
   const gt = useGT();
+  const uncertain = jobs.every((job) => job.unconfirmed);
+  const label = uncertain ? gt`Past its planned end, may be done` : gt`Compute claim`;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- release the parent hover lock if the live claim disappears while the popup is open.
   useEffect(() => () => onOpenChange?.(false), [onOpenChange]);
   return (
     <Popover onOpenChange={onOpenChange}>
       <PopoverTrigger
         render={<Button size="icon-xs-pill" variant="ghost" />}
-        aria-label={gt`Compute claim`}
+        aria-label={jobs.length > 1 ? gt`${{ label }} (${{ count: jobs.length }})` : label}
         onClick={(event) => event.stopPropagation()}
         onPointerDown={(event) => event.stopPropagation()}
         onKeyDown={(event) => event.stopPropagation()}
       >
-        <span className="inline-flex items-center justify-center text-info-foreground pointer-coarse:absolute pointer-coarse:-inset-1">
-          <CpuIcon className="size-3.5" aria-hidden />
+        <span className="relative inline-flex items-center justify-center pointer-coarse:absolute pointer-coarse:-inset-1">
+          <CpuIcon
+            className={
+              uncertain ? "size-3.5 text-muted-foreground" : "size-3.5 text-info-foreground"
+            }
+            aria-hidden
+          />
+          {jobs.length > 1 && (
+            <span className="absolute -right-0.5 -bottom-0.5 rounded-full bg-background px-0.5 text-2xs leading-none">
+              {jobs.length}
+            </span>
+          )}
         </span>
       </PopoverTrigger>
       <PopoverPopup
@@ -119,7 +147,7 @@ function ActiveClaim({
       >
         <div className="max-h-[70dvh] divide-y overflow-y-auto">
           {jobs.map((job) => (
-            <div key={job.owner} className="py-2 first:pt-0 last:pb-0">
+            <div key={claimJobKey(job)} className="py-2 first:pt-0 last:pb-0">
               {jobs.length > 1 && job.what && job.what !== job.owner && (
                 <div className="mb-1 text-xs text-muted-foreground wrap-anywhere">{job.owner}</div>
               )}

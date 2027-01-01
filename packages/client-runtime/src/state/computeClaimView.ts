@@ -1,4 +1,4 @@
-import type { ComputeClaimSnapshot } from "@t3tools/contracts/computeClaim";
+import type { ComputeClaimHolder, ComputeClaimSnapshot } from "@t3tools/contracts/computeClaim";
 import type { ComputeClaimEnvironmentSnapshot } from "./computeClaim.ts";
 
 /** "25 min", "1 h 5 min", "less than 1 min": how long a claim still runs. Past its ETA reads as overdue. */
@@ -34,7 +34,7 @@ export function pickComputeClaimIndicator(
     snapshot !== null && snapshot.state === "ok" ? [{ environmentId, snapshot }] : [],
   );
   return (
-    active.find(({ snapshot }) => snapshot.claim !== null) ??
+    active.find(({ snapshot }) => runningClaims(snapshot).length > 0) ??
     active.find(({ snapshot }) => snapshot.gaming.enabled || snapshot.stopRequest !== null) ??
     null
   );
@@ -43,6 +43,22 @@ export function pickComputeClaimIndicator(
 export function runningClaims(snapshot: ComputeClaimSnapshot | null) {
   if (snapshot?.state !== "ok") return [];
   return snapshot.claims ?? (snapshot.claim ? [snapshot.claim] : []);
+}
+
+export type DisplayClaim = ComputeClaimHolder & { readonly unconfirmed?: true };
+
+export function displayClaims(snapshot: ComputeClaimSnapshot | null): readonly DisplayClaim[] {
+  const jobs = runningClaims(snapshot);
+  if (snapshot?.state !== "ok" || !snapshot.overdue?.length) return jobs;
+  return [...jobs, ...snapshot.overdue.map((job) => ({ ...job, unconfirmed: true as const }))];
+}
+
+export function claimOverdueBy(etaAt: number, nowMs: number): string | null {
+  return nowMs >= etaAt ? formatClaimElapsed(etaAt, nowMs) : null;
+}
+
+export function claimJobKey(job: ComputeClaimHolder) {
+  return JSON.stringify([job.owner, job.threadId, job.startedAt, job.what]);
 }
 
 /** The thread whose list row shows a claim, by claiming thread, for claimers without a row. */
@@ -58,16 +74,14 @@ export function claimsForThread(
   rows: ComputeClaimRows = {},
 ) {
   if (!threadId) return [];
-  return runningClaims(snapshot).filter(
+  return displayClaims(snapshot).filter(
     (job) =>
       job.threadId !== null && (job.threadId === threadId || rows[job.threadId] === threadId),
   );
 }
 
 // Shared with native clients and follows the English duration formatter above.
-export function formatClaimResources(
-  job: import("@t3tools/contracts/computeClaim").ComputeClaimHolder,
-): string {
+export function formatClaimResources(job: ComputeClaimHolder): string {
   if (job.vramGb) return `GPU · ${job.vramGb} GB VRAM requested`;
   switch (job.kind) {
     case "cpu":

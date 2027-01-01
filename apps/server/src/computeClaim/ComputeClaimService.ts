@@ -31,7 +31,7 @@ export class ComputeClaimService extends Context.Service<
     /** The claim as it is now, then again on every change of the claim tool's files. */
     readonly snapshots: Stream.Stream<ComputeClaimSnapshot>;
     readonly current: Effect.Effect<ComputeClaimSnapshot>;
-    /** Stop the running claim now or at its next save point, and tell the claimer and every queued thread. */
+    /** Notify each holder and queued thread once, with holders first. */
     readonly stop: (
       input: ComputeClaimStopInput,
     ) => Effect.Effect<ComputeClaimStopResult, ComputeClaimError>;
@@ -64,6 +64,31 @@ export function waiterStopMessage(input: {
   readonly holdUntil: number;
 }): string {
   return `The user stopped the running compute claim (held by "${input.holder}"). Your queued compute run must not start before ${formatClaimClock(input.holdUntil)}. Keep working on anything that does not need heavy compute; ask again after that time.`;
+}
+
+export function computeStopTargets(
+  snapshot: ComputeClaimSnapshot,
+  mode: ComputeClaimStopInput["mode"],
+  holdUntil: number,
+) {
+  const targets = new Map<string, string>();
+  if (!snapshot.claim) return targets;
+  const jobs = new Map<string, string[]>();
+  for (const holder of snapshot.claims ?? [snapshot.claim]) {
+    if (!holder.threadId) continue;
+    const names = jobs.get(holder.threadId) ?? [];
+    names.push(holder.what || holder.owner);
+    jobs.set(holder.threadId, names);
+  }
+  for (const [thread, names] of jobs) {
+    targets.set(thread, claimerStopMessage({ mode, what: names.join(", "), holdUntil }));
+  }
+  for (const waiter of snapshot.queue) {
+    if (waiter.threadId && !targets.has(waiter.threadId)) {
+      targets.set(waiter.threadId, waiterStopMessage({ holder: snapshot.claim.owner, holdUntil }));
+    }
+  }
+  return targets;
 }
 
 const make = Effect.gen(function* () {
@@ -127,19 +152,7 @@ const make = Effect.gen(function* () {
           ? cause
           : new ComputeClaimError({ reason: "write_failed", message: String(cause) }),
     });
-    const holder = snapshot.claim;
-    const targets = new Map<string, string>();
-    if (holder.threadId !== null) {
-      targets.set(
-        holder.threadId,
-        claimerStopMessage({ mode: input.mode, what: holder.what || holder.owner, holdUntil }),
-      );
-    }
-    for (const waiter of snapshot.queue) {
-      if (waiter.threadId !== null && !targets.has(waiter.threadId)) {
-        targets.set(waiter.threadId, waiterStopMessage({ holder: holder.owner, holdUntil }));
-      }
-    }
+    const targets = computeStopTargets(snapshot, input.mode, holdUntil);
     const notified: string[] = [];
     for (const [targetThreadId, message] of targets) {
       // One thread that cannot be reached must not keep the others from hearing about the Stop.

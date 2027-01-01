@@ -1,3 +1,5 @@
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -5,12 +7,14 @@ import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type { ComputeClaimSnapshot } from "@t3tools/contracts/computeClaim";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
+import { subscribeDynamicWithSession } from "../rpc/client.ts";
 import {
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
-  createEnvironmentRpcSubscriptionAtomFamily,
+  createEnvironmentSubscriptionAtomFamily,
+  environmentConnectionAtom,
 } from "./runtime.ts";
-import { runningClaims, type ComputeClaimRows } from "./computeClaimView.ts";
+import { displayClaims, type ComputeClaimRows } from "./computeClaimView.ts";
 import { sameData } from "./sameData.ts";
 import { resolveListedAncestorThreadRef } from "./threadShell.ts";
 
@@ -34,12 +38,26 @@ export function createComputeClaimEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
 ) {
   const scheduler = createAtomCommandScheduler();
-  const snapshot = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+  const tagged = createEnvironmentSubscriptionAtomFamily(runtime, {
     label: "environment-data:compute-claim:snapshot",
-    tag: WS_METHODS.subscribeComputeClaim,
+    subscribe: () =>
+      subscribeDynamicWithSession(WS_METHODS.subscribeComputeClaim, () => Effect.succeed({})),
   });
+  // Subscriptions retain their last value across disconnects. Wait for this session's first file read.
+  const current = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => {
+      const result = get(tagged({ environmentId, input: {} }));
+      const connection = get(environmentConnectionAtom(runtime, environmentId));
+      const active = AsyncResult.getOrElse(connection, () => null);
+      return AsyncResult.flatMap(result, ([session, value]) =>
+        active?.[0].phase === "connected" && session === Option.getOrNull(active[1])
+          ? AsyncResult.success(value)
+          : AsyncResult.initial<never, never>(true),
+      );
+    }),
+  );
   return {
-    snapshot,
+    snapshot: ({ environmentId }: Parameters<typeof tagged>[0]) => current(environmentId),
     snapshots: Atom.family((environmentKey: string) =>
       Atom.make((get): ReadonlyArray<ComputeClaimEnvironmentSnapshot> => {
         if (environmentKey.length === 0) return [];
@@ -47,10 +65,7 @@ export function createComputeClaimEnvironmentAtoms<R, E>(
           const environmentId = EnvironmentId.make(id);
           return {
             environmentId,
-            snapshot: AsyncResult.getOrElse(
-              get(snapshot({ environmentId, input: {} })),
-              () => null,
-            ),
+            snapshot: AsyncResult.getOrElse(get(current(environmentId)), () => null),
           };
         });
       }),
@@ -84,7 +99,7 @@ export function createComputeClaimRowsAtom(input: {
   return Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get): ComputeClaimRows => {
       const [entry] = get(input.snapshotsAtom(makeComputeClaimEnvironmentKey([environmentId])));
-      const claims = runningClaims(entry?.snapshot ?? null);
+      const claims = displayClaims(entry?.snapshot ?? null);
       const rows: Record<string, string> = {};
       // The thread list is read only while something is claimed.
       for (const { threadId } of claims) {

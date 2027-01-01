@@ -7,15 +7,14 @@ import { ThreadComputeClaim } from "./ThreadComputeClaim";
 
 const state = vi.hoisted(() => ({
   claims: [] as ComputeClaimHolder[],
+  overdue: [] as ComputeClaimHolder[],
   rows: {} as Record<string, string>,
   phase: "connected",
 }));
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- DOM adapter isolates native modules and the device runtime for this interaction test.
 vi.mock("@effect/atom-react", () => ({
   useAtomValue: (key: string, select?: (entries: unknown[]) => unknown) =>
-    select
-      ? select([{ snapshot: key === "pc" ? { state: "ok", claims: state.claims } : null }])
-      : state.rows,
+    select ? select([{ snapshot: key === "pc" ? { state: "ok", ...state } : null }]) : state.rows,
 }));
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- DOM adapter isolates native modules and the device runtime for this interaction test.
 vi.mock("@t3tools/client-runtime/state/compute-claim", () => ({
@@ -92,11 +91,39 @@ it("scopes claims to connected rows, separates progress from the clock and clear
   expect(host.textContent).toContain("est.");
   expect(host.textContent).not.toContain("%");
   expect(host.textContent).not.toContain("50%");
-  state.claims = [job, { ...job, what: "Second job", kind: "exclusive", vramGb: 4, progress: 0 }];
+  state.rows = { subagent: "owner" };
+  const child = {
+    ...job,
+    owner: "child",
+    threadId: "subagent",
+    what: "Second job",
+    kind: "exclusive",
+    vramGb: 4,
+    progress: 0,
+    etaAt: 120000,
+  };
+  state.claims = [job, child, { ...job, owner: "unlinked", threadId: null }];
   render();
+  expect(host.querySelectorAll("button")).toHaveLength(2);
+  expect(host.textContent).toContain("8 min overdue");
+  expect(host.textContent).not.toContain("Second job");
+  act(() => host.querySelectorAll("button")[1]!.click());
+  expect(host.textContent).toContain("First job");
   expect(host.textContent).toContain("Second job");
   expect(host.textContent).toContain("4 GB VRAM requested");
   expect(host.textContent).toContain("0% complete");
+  state.claims = [];
+  state.overdue = [child];
+  render();
+  expect(host.textContent).not.toContain("First job");
+  expect(host.textContent).toContain("Second job");
+  expect(host.textContent).toContain("Past its planned end, may be done");
+  expect(host.textContent).not.toContain("elapsed");
+  state.overdue = [];
+  state.claims = [{ ...child, what: "Replacement", startedAt: 30000 }];
+  render();
+  expect(host.textContent).not.toContain("Replacement");
+  expect(host.textContent).not.toContain("Second job");
   state.claims = [{ ...job, startedAt: 90000 }];
   render();
   expect(host.textContent).toBe("Compute claim");

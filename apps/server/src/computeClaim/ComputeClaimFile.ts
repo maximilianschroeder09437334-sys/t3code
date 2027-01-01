@@ -19,8 +19,9 @@ import {
 const HOLD_FILE_NAME = "compute-hold.json";
 export const STOP_HOLD_MINUTES = 30;
 
-/** The claim tool's own windows: a claim lapses this long after its ETA, a waiter this long after its last call. */
+// The tool compares integer seconds. Keeping a record visible never extends its reservation.
 const CLAIM_GRACE_S = 10 * 60;
+const OVERDUE_DISPLAY_S = 30 * 60;
 const QUEUE_STALE_S = 15 * 60;
 
 export interface ComputeClaimPaths {
@@ -69,15 +70,18 @@ const seconds = (value: unknown): number | undefined =>
 const threadId = (value: unknown): string | null =>
   typeof value === "string" && value.trim() !== "" ? value.trim() : null;
 
-function parseClaims(status: Record<string, unknown>, nowS: number): ComputeClaimHolder[] {
+function parseClaims(status: Record<string, unknown>, nowS: number) {
   const claims: ComputeClaimHolder[] = [];
+  const overdue: ComputeClaimHolder[] = [];
   for (const entry of Array.isArray(status.claims) ? status.claims : []) {
     const claim = asRecord(entry);
     const eta = seconds(claim?.eta);
-    if (claim === undefined || eta === undefined || nowS > eta + CLAIM_GRACE_S) continue;
+    if (claim === undefined || eta === undefined) continue;
+    const confirmed = nowS <= eta + CLAIM_GRACE_S;
+    if (!confirmed && nowS > eta + OVERDUE_DISPLAY_S) continue;
     const vram = seconds(claim.need_vram_gb);
     const progress = seconds(claim.progress);
-    claims.push({
+    (confirmed ? claims : overdue).push({
       ...(text(claim.kind) ? { kind: text(claim.kind) } : {}),
       ...(vram && vram > 0 ? { vramGb: vram } : {}),
       ...(progress !== undefined && progress <= 100 && Number.isInteger(progress)
@@ -90,7 +94,7 @@ function parseClaims(status: Record<string, unknown>, nowS: number): ComputeClai
       etaAt: Math.round(eta * 1000),
     });
   }
-  return claims;
+  return { claims, overdue };
 }
 
 function parseQueue(status: Record<string, unknown>, nowS: number): ComputeClaimWaiter[] {
@@ -162,11 +166,12 @@ export function readComputeClaimSnapshot(
   const hold = parseHold(readJson(paths.holdFile), nowS);
   const status = asRecord(readJson(paths.statusFile));
   if (status === undefined) return { state: "missing", claim: null, queue: [], ...hold };
-  const claims = parseClaims(status, nowS);
+  const { claims, overdue } = parseClaims(status, Math.floor(nowS));
   return {
     state: "ok",
     claim: claims.toSorted((a, b) => a.startedAt - b.startedAt)[0] ?? null,
     claims,
+    ...(overdue.length ? { overdue } : {}),
     queue: parseQueue(status, nowS),
     ...hold,
   };
