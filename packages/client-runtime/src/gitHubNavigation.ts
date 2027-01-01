@@ -153,3 +153,81 @@ export function gitHubStepTitle(
   if (view === "commits") return step.title;
   return step.title === "" ? labels.files : splitGitHubPath(step.title).name;
 }
+
+/** The steps to the files of a commit, seen from any page below the repository. */
+export function gitHubFilesSteps(
+  steps: readonly GitHubStep[],
+  listed: readonly GitHubRow[],
+  commit: string | undefined,
+): readonly [GitHubStep, ...GitHubStep[]] | null {
+  const [root, repository, opened] = steps;
+  if (!root || !repository || !commit) return null;
+  const row = listed.find((entry) => entry.kind === "branch" && entry.sha === commit);
+  const branch = opened ?? (row && gitHubNextStep(row, repository.input.repository));
+  if (!branch) return null;
+  const input = { repository: repository.input.repository, revision: commit, page: 1 };
+  return [
+    root,
+    repository,
+    branch,
+    { title: commit.slice(0, 8), input: { ...input, view: "changes" } },
+    { title: "", input: { ...input, view: "tree" } },
+  ];
+}
+
+export interface GitHubRowGroup {
+  readonly key: string;
+  readonly title?: string;
+  readonly rows: readonly GitHubRow[];
+}
+
+/** The sections of a page: T3's own repositories first, the default branch first, commits by day. */
+export function groupGitHubRows(
+  view: GitHubStep["input"]["view"],
+  rows: readonly GitHubRow[],
+  defaultBranch: string | undefined,
+  projects: readonly GitHubProject[],
+  titles: Record<
+    "projects" | "others" | "defaultBranch" | "newest" | "today" | "yesterday",
+    string
+  >,
+): readonly GitHubRowGroup[] {
+  const split = (first: string, second: string, isFirst: (row: GitHubRow) => boolean) =>
+    [
+      { key: "first", title: first, rows: rows.filter(isFirst) },
+      { key: "second", title: second, rows: rows.filter((row) => !isFirst(row)) },
+    ].filter((group) => group.rows.length > 0);
+  if (view === "repositories") {
+    const used = new Set(projects.map((project) => project.repository.toLowerCase()));
+    return split(titles.projects, titles.others, (row) => used.has(row.name.toLowerCase()));
+  }
+  if (view === "branches")
+    return split(titles.defaultBranch, titles.newest, (row) => row.name === defaultBranch);
+  if (view === "commits") {
+    const days = new Map<string, GitHubRow[]>();
+    for (const row of rows) {
+      const day = row.date ? dayLabel(row.date, titles.today, titles.yesterday) : "";
+      days.set(day, [...(days.get(day) ?? []), row]);
+    }
+    return [...days].map(([title, entries]) => ({ key: title, title, rows: entries }));
+  }
+  return rows.length > 0 ? [{ key: "all", rows }] : [];
+}
+
+const DAY = new Intl.DateTimeFormat("en", { weekday: "long", day: "numeric", month: "long" });
+const DAY_OF_YEAR = new Intl.DateTimeFormat("en", {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
+
+// oxlint-disable-next-line effecttsgo/global-date -- day names default to the wall clock, like the relative times
+function dayLabel(date: string, today: string, yesterday: string, now = Date.now()) {
+  const at = Date.parse(date);
+  if (Number.isNaN(at)) return "";
+  const day = DAY_OF_YEAR.format(at);
+  if (day === DAY_OF_YEAR.format(now)) return today;
+  if (day === DAY_OF_YEAR.format(now - 86_400_000)) return yesterday;
+  return day.slice(-4) === DAY_OF_YEAR.format(now).slice(-4) ? DAY.format(at) : day;
+}

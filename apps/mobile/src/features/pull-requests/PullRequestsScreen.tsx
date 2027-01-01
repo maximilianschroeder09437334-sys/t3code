@@ -1,5 +1,6 @@
-import { SegmentedControl } from "../../components/ui/SegmentedControl";
+import { cn } from "../../lib/cn";
 import { GitHubBrowser } from "./GitHubBrowser";
+import { GitHubChip, GitHubPageTop, GitHubStartChips } from "./GitHubPageTop";
 import { usePaneRole } from "../../components/ui/Pane";
 import { Button } from "../../components/ui/Button";
 import {
@@ -42,7 +43,9 @@ import { usePullRequestListControls } from "./usePullRequestListControls";
 import { usePullRequestListActions } from "./usePullRequestListActions";
 import {
   distinctIgnoringCase,
+  DEFAULT_PR_LIST_CONTROLS,
   filterPullRequestList,
+  type PullRequestListControls,
   pullRequestListCoveredRepositories,
   pullRequestListFacets,
   pullRequestListInput,
@@ -106,40 +109,38 @@ type ScreenProps = {
 };
 
 export function PullRequestsScreen(props: ScreenProps = {}) {
-  const gt = useGT();
   const workspace = useWorkspaceTabControls()!;
   const primaryColumn = use(NativePrimaryColumnContext);
   const [mode, setMode] = useState<"repos" | "pulls">(() =>
     props.selectedPullRequestKey || primaryColumn?.selectedPullRequestKey ? "pulls" : "repos",
   );
-  const header = (
-    <View className="px-4 py-3">
-      <SegmentedControl
-        role="tab"
-        selected={mode}
-        options={[
-          { value: "repos", label: gt`Repositories` },
-          { value: "pulls", label: gt`Pull requests` },
-        ]}
-        onSelect={(value) => {
-          if (value !== mode) {
-            workspace.cancelSearch("pullRequests");
-            setMode(value);
-          }
-        }}
-      />
-    </View>
-  );
-  if (mode === "pulls") return <PullRequestList {...props} header={header} />;
+  const listControls = usePullRequestListControls();
+  const open = (next: "repos" | "pulls") => {
+    workspace.cancelSearch("pullRequests");
+    setMode(next);
+  };
+  if (mode === "pulls") return <PullRequestList {...props} onRepositories={() => open("repos")} />;
   const list = (
     <View className={props.sidebar ? "flex-1 bg-drawer" : "flex-1 bg-screen"}>
-      <GitHubBrowser header={header} />
+      <GitHubBrowser
+        onPullRequests={(environmentId, project) => {
+          if (project && environmentId) {
+            listControls.setEnvironmentId(environmentId);
+            listControls.setControls(environmentId, {
+              ...DEFAULT_PR_LIST_CONTROLS,
+              projectId: project.id,
+              projectEnvironmentId: environmentId,
+            });
+          }
+          open("pulls");
+        }}
+      />
     </View>
   );
   return props.renderFrame ? props.renderFrame(null, list) : list;
 }
 
-function PullRequestList(props: ScreenProps & { header: ReactNode }) {
+function PullRequestList(props: ScreenProps & { onRepositories: () => void }) {
   const navigation = useNavigation();
   const gt = useGT();
   const primaryColumn = use(NativePrimaryColumnContext);
@@ -327,23 +328,50 @@ function PullRequestList(props: ScreenProps & { header: ReactNode }) {
         labelColors,
       }),
   });
-  const renderPullRequest = ({ item }: { readonly item: EnvironmentPullRequestListEntry }) => (
-    <PullRequestListRow
-      item={item}
-      onSelect={selectPullRequest}
-      getActions={actions}
-      onAction={select}
-      busy={busyKey === pullRequestKey(item)}
-      selected={selectedKey === pullRequestKey(item)}
-      sidebar={sidebar}
-    />
-  );
+  const showInvolvement = (involvement: PullRequestListControls["involvement"]) => {
+    listControls.setControls(environmentId, { ...controls, involvement });
+    void listRef.current?.scrollToOffset({ offset: -contentTopInset, animated: false });
+  };
+  const loaded = entries.length > 0 || !result.isPending;
+  const number = `${entries.length}${result.hasMore ? "+" : ""}`;
+  const renderPullRequest = ({
+    item,
+    index,
+  }: {
+    readonly item: EnvironmentPullRequestListEntry;
+    readonly index: number;
+  }) => {
+    const row = (
+      <PullRequestListRow
+        item={item}
+        onSelect={selectPullRequest}
+        getActions={actions}
+        onAction={select}
+        busy={busyKey === pullRequestKey(item)}
+        selected={selectedKey === pullRequestKey(item)}
+        sidebar={sidebar}
+      />
+    );
+    if (sidebar) return row;
+    // All rows together are one card, like the sections of the repositories.
+    return (
+      <View
+        className={cn(
+          "mx-5 overflow-hidden border-x border-b border-border bg-card",
+          index === 0 && "rounded-t-xl border-t",
+          index === entries.length - 1 && "rounded-b-xl",
+        )}
+      >
+        {row}
+      </View>
+    );
+  };
   const list = (
     <View className={sidebar ? "flex-1 bg-drawer" : "flex-1 bg-screen"}>
       <LegendList
         ref={listRef}
         data={entries}
-        extraData={`${selectedKey}:${busyKey}`}
+        extraData={`${selectedKey}:${busyKey}:${entries.length}:${entries[0] ? pullRequestKey(entries[0]) : ""}`}
         keyExtractor={pullRequestKey}
         itemsAreEqual={pullRequestListRowsAreEqual}
         estimatedItemSize={88}
@@ -389,7 +417,42 @@ function PullRequestList(props: ScreenProps & { header: ReactNode }) {
         ListHeaderComponentStyle={{ zIndex: 1 }}
         ListHeaderComponent={
           <>
-            {props.header}
+            <GitHubPageTop
+              title={gt`Pull requests`}
+              status={
+                !loaded
+                  ? null
+                  : controls.state === "open"
+                    ? gt`${{ number }} open`
+                    : gt`${{ number }} pull requests`
+              }
+              chips={
+                <GitHubStartChips
+                  current="pulls"
+                  onSelect={(half) => half === "repositories" && props.onRepositories()}
+                />
+              }
+            />
+            <View
+              accessibilityLabel={gt`Filter by involvement`}
+              className="flex-row flex-wrap items-center gap-2 px-5 pt-2"
+            >
+              <GitHubChip
+                label={gt`Mine`}
+                current={controls.involvement === "authored"}
+                onPress={() => showInvolvement("authored")}
+              />
+              <GitHubChip
+                label={gt`To review`}
+                current={controls.involvement === "reviewing"}
+                onPress={() => showInvolvement("reviewing")}
+              />
+              <GitHubChip
+                label={gt`Everyone`}
+                current={controls.involvement === "all"}
+                onPress={() => showInvolvement("all")}
+              />
+            </View>
             <PullRequestListFilters
               sidebar={sidebar}
               savedViewsMenu={
@@ -493,6 +556,11 @@ function PullRequestList(props: ScreenProps & { header: ReactNode }) {
                     : targets.length
                       ? gt`Pull requests from the selected environments' projects appear here.`
                       : gt`Add an environment in Settings to browse its pull requests.`)
+                }
+                action={
+                  connectedTargets.length > 0 && !result.error && controls.involvement !== "all" ? (
+                    <Button label={gt`Show everyone's`} onPress={() => showInvolvement("all")} />
+                  ) : undefined
                 }
                 variant="plain"
               />

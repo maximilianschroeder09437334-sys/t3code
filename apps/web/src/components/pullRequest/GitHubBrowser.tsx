@@ -5,6 +5,8 @@ import {
   gitHubChangesStep,
   gitHubDatedInput,
   gitHubDefaultBranch,
+  gitHubFilesSteps,
+  groupGitHubRows,
   gitHubFileChange,
   gitHubNextStep,
   gitHubPatchOf,
@@ -459,26 +461,8 @@ function PlaceTop({
       />
     );
   }
-  const filesAt = (commit: string): ReadonlyArray<GitHubStep> | null => {
-    const branch =
-      view === "branches"
-        ? gitHubNextStep(
-            listed.find((row) => row.sha === commit)!,
-            repository,
-          )
-        : steps[2];
-    if (!branch) return null;
-    const input = { repository, revision: commit, page: 1 };
-    return [
-      steps[0]!,
-      steps[1]!,
-      branch,
-      { title: commit.slice(0, 8), input: { ...input, view: "changes" } },
-      { title: "", input: { ...input, view: "tree" } },
-    ];
-  };
   const filesChip = (commit: string | undefined, selected = false) => {
-    const target = commit ? filesAt(commit) : null;
+    const target = gitHubFilesSteps(steps, listed, commit);
     return target ? (
       <GitHubChip current={selected} search={placeSearch(target)}>
         <T>Files</T>
@@ -753,57 +737,6 @@ function DiffGhost() {
   );
 }
 
-interface RowGroup {
-  readonly key: string;
-  readonly title?: string;
-  readonly rows: ReadonlyArray<GitHubRow>;
-}
-
-function useRowGroups(
-  view: GitHubStep["input"]["view"],
-  rows: ReadonlyArray<GitHubRow>,
-  defaultBranch: string | undefined,
-  projects: ReadonlyArray<GitHubProject>,
-): ReadonlyArray<RowGroup> {
-  const gt = useGT();
-  const split = (first: string, second: string, isFirst: (row: GitHubRow) => boolean) =>
-    [
-      { key: "first", title: first, rows: rows.filter(isFirst) },
-      { key: "second", title: second, rows: rows.filter((row) => !isFirst(row)) },
-    ].filter((group) => group.rows.length > 0);
-  if (view === "repositories") {
-    const used = new Set(projects.map((project) => project.repository.toLowerCase()));
-    return split(gt`T3 projects`, gt`Other repositories`, (row) =>
-      used.has(row.name.toLowerCase()),
-    );
-  }
-  if (view === "branches")
-    return split(gt`Default branch`, gt`Newest branches`, (row) => row.name === defaultBranch);
-  if (view === "commits") {
-    const days = new Map<string, GitHubRow[]>();
-    for (const row of rows) {
-      const day = row.date ? dayLabel(row.date, gt`Today`, gt`Yesterday`) : "";
-      days.set(day, [...(days.get(day) ?? []), row]);
-    }
-    return [...days].map(([title, entries]) => ({ key: title, title, rows: entries }));
-  }
-  return [{ key: "all", rows }];
-}
-
-function dayLabel(date: string, today: string, yesterday: string) {
-  const day = new Date(date);
-  const now = new Date();
-  if (day.toDateString() === now.toDateString()) return today;
-  now.setDate(now.getDate() - 1);
-  if (day.toDateString() === now.toDateString()) return yesterday;
-  return day.toLocaleDateString("en", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    ...(day.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
-  });
-}
-
 function GitHubRows({
   rows,
   listed,
@@ -820,6 +753,7 @@ function GitHubRows({
   defaultBranch: string | undefined;
   projects: ReadonlyArray<GitHubProject>;
 }) {
+  const gt = useGT();
   const several = (values: ReadonlyArray<string>) => new Set(values).size > 1;
   const showOwner = several(
     listed.flatMap((row) => (row.kind === "repository" ? [gitHubRepositoryOwner(row.name)] : [])),
@@ -827,7 +761,14 @@ function GitHubRows({
   const authorOf = (row: GitHubRow) => (row.kind === "commit" ? row.detail : row.author);
   const showAuthor = several(listed.flatMap((row) => authorOf(row) ?? []));
   const { view, repository } = steps.at(-1)!.input;
-  const groups = useRowGroups(view, rows, defaultBranch, projects);
+  const groups = groupGitHubRows(view, rows, defaultBranch, projects, {
+    projects: gt`T3 projects`,
+    others: gt`Other repositories`,
+    defaultBranch: gt`Default branch`,
+    newest: gt`Newest branches`,
+    today: gt`Today`,
+    yesterday: gt`Yesterday`,
+  });
   return groups.map((group) => (
     <GitHubSection
       key={group.key}

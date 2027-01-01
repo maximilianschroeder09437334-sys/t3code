@@ -18,10 +18,10 @@ export function GitHubPath({
 }) {
   const gt = useGT();
   const titleOf = (step: GitHubStep) =>
-    gitHubStepTitle(step, { repositories: gt`Repositories`, files: gt`Files` });
+    gitHubStepTitle(step, { repositories: "GitHub", files: gt`Files` });
   const { older, shown } = gitHubPathParts(steps);
   return (
-    <View className="flex-row items-center">
+    <View className="min-w-0 flex-1 flex-row items-center">
       {older.length > 0 ? (
         <>
           <Menu

@@ -8,6 +8,12 @@ import { DEFAULT_PR_LIST_CONTROLS, type PullRequestListControls } from "./pullRe
 import type { PullRequestSavedView } from "../../persistence/mobile-preferences";
 import { pullRequestSavedViewPreferences } from "./pullRequestSavedViews";
 
+/** The page opens on your own pull requests, as on the PC. */
+const START_CONTROLS: PullRequestListControls = {
+  ...DEFAULT_PR_LIST_CONTROLS,
+  involvement: "authored",
+};
+
 export function usePullRequestListControls() {
   const preferences = useAtomValue(mobilePreferencesAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences, { reportFailure: false });
@@ -16,7 +22,7 @@ export function usePullRequestListControls() {
     : undefined;
   const environmentId = saved?.environmentId ?? null;
   const controlsFor = (environment: string | null) =>
-    saved?.controls[environment ?? ""] ?? DEFAULT_PR_LIST_CONTROLS;
+    saved?.controls[environment ?? ""] ?? START_CONTROLS;
   const setEnvironmentId = (next: string | null) => {
     void savePreferences({
       transform: (current) => ({

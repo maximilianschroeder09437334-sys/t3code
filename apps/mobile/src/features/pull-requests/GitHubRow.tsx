@@ -11,14 +11,16 @@ import { Pressable, View } from "react-native";
 import { PierreEntryIcon } from "../../components/PierreEntryIcon";
 import { RelativeTime } from "../../components/RelativeTime";
 import { AppText as Text } from "../../components/ui/AppText";
-import { SymbolView } from "../../components/ui/AppSymbol";
+import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { RowPressable } from "../../components/ui/RowPressable";
 import type { GitHubPatchHeights } from "./gitHubPage";
+import { GitHubFacts } from "./GitHubPageTop";
 import { GitHubPatch } from "./GitHubPatch";
+import { PullRequestGlyph } from "./pullRequestGlyphs";
 import { PullRequestDiffStats } from "./PullRequestPresentation";
 
-const ROW_CLASS = "min-h-11 flex-row items-center gap-3 px-4 py-2.5";
-const NAME_CLASS = "min-w-0 text-base leading-5 font-t3-medium text-foreground";
+const ROW_CLASS = "min-h-11 flex-row items-center gap-3 px-3 py-2.5";
+const NAME_CLASS = "min-w-0 text-sm leading-5 font-t3-medium text-foreground";
 const META_CLASS = "text-xs text-foreground-muted";
 
 const FILE_STATUS: Record<string, string> = {
@@ -40,61 +42,71 @@ export function GitHubRow({
   showAuthor: boolean;
   onOpen: (() => void) | undefined;
 }) {
+  const gt = useGT();
   if (row.kind === "repository") {
+    const { about } = row;
     return (
       <OpenRow onOpen={onOpen}>
-        <Text className={`${NAME_CLASS} flex-1`} numberOfLines={1}>
-          {showOwner ? (
-            <Text className="text-foreground-muted">{gitHubRepositoryOwner(row.name)}/</Text>
-          ) : null}
-          {gitHubRepositoryName(row.name)}
-        </Text>
-        {row.detail && row.detail !== "main" ? (
-          <Text className={`${META_CLASS} max-w-[40%]`} numberOfLines={1}>
-            {row.detail}
-          </Text>
-        ) : null}
-        <RowTime date={row.date} />
+        <RowIcon name={about?.private ? "lock" : about?.fork ? "git.fork" : "git.repository"} />
+        <RowLines
+          name={
+            <>
+              {showOwner ? (
+                <Text className="text-foreground-muted">{gitHubRepositoryOwner(row.name)}/</Text>
+              ) : null}
+              {gitHubRepositoryName(row.name)}
+            </>
+          }
+          marks={
+            about?.pullRequests ? (
+              <View
+                accessibilityLabel={gt`${{ count: about.pullRequests }} open pull requests`}
+                className="flex-row items-center gap-1 rounded-full border border-border px-1.5 py-px"
+              >
+                <SymbolView
+                  name={PullRequestGlyph.pullRequest}
+                  size={11}
+                  tintColorClassName="accent-icon-muted"
+                />
+                <Text className="text-2xs tabular-nums text-foreground-muted">
+                  {about.pullRequests}
+                </Text>
+              </View>
+            ) : null
+          }
+          date={row.date}
+        >
+          {about?.private === undefined ? null : about.private ? gt`Private` : gt`Public`}
+          {about?.branches === undefined
+            ? null
+            : about.branches === 1
+              ? gt`1 branch`
+              : gt`${{ count: about.branches }} branches`}
+          {row.message}
+        </RowLines>
       </OpenRow>
     );
   }
   if (row.kind === "commit") {
     return (
       <OpenRow onOpen={onOpen}>
-        <View className="min-w-0 flex-1 gap-1">
-          <Text className={NAME_CLASS} numberOfLines={2}>
-            {row.name}
-          </Text>
-          <View className="flex-row items-center gap-3">
-            {showAuthor && row.detail ? (
-              <Text className={`${META_CLASS} min-w-0 shrink`} numberOfLines={1}>
-                {row.detail}
-              </Text>
-            ) : null}
-            <Sha value={row.sha} />
-            <View className="ml-auto">
-              <RowTime date={row.date} />
-            </View>
-          </View>
-        </View>
+        <RowIcon name="git.commit" />
+        <RowLines name={row.name} lines={2} date={row.date}>
+          {showAuthor ? row.detail : null}
+          <Sha value={row.sha} />
+        </RowLines>
       </OpenRow>
     );
   }
   if (row.kind === "branch") {
     return (
       <OpenRow onOpen={onOpen}>
-        {/* The name gets the whole width: long names often differ only at the end. */}
-        <View className="min-w-0 flex-1 gap-1">
-          <Text className={NAME_CLASS} numberOfLines={3}>
-            {row.name}
-          </Text>
-          <View className="flex-row items-center gap-3">
-            <Sha value={row.sha} />
-            <View className="ml-auto">
-              <RowTime date={row.date} />
-            </View>
-          </View>
-        </View>
+        <RowIcon name="arrow.branch" />
+        {/* Long branch names often differ only at the end. */}
+        <RowLines name={row.name} ellipsize="middle" date={row.date}>
+          {showAuthor ? row.author : null}
+          {row.message ?? <Sha value={row.sha} />}
+        </RowLines>
       </OpenRow>
     );
   }
@@ -111,6 +123,43 @@ export function GitHubRow({
       {row.kind === "submodule" ? <Sha value={row.sha} /> : null}
       <RowTime date={row.date} />
     </OpenRow>
+  );
+}
+
+function RowIcon({ name }: { name: AppSymbolName }) {
+  return <SymbolView name={name} size={17} tintColorClassName="accent-icon-muted" />;
+}
+
+/** Name and time on the first line, what there is to know on the second. */
+function RowLines({
+  name,
+  lines = 1,
+  ellipsize = "tail",
+  marks,
+  date,
+  children,
+}: {
+  name: ReactNode;
+  lines?: number;
+  ellipsize?: "middle" | "tail";
+  marks?: ReactNode;
+  date: string | undefined;
+  children?: ReactNode;
+}) {
+  return (
+    <View className="min-w-0 flex-1 gap-0.5">
+      <View className="flex-row items-center gap-2">
+        <Text className={`${NAME_CLASS} flex-1`} numberOfLines={lines} ellipsizeMode={ellipsize}>
+          {name}
+        </Text>
+        {marks}
+        <RowTime date={date} />
+      </View>
+      {/* A row without details keeps its height while GitHub's answer is on the way. */}
+      <Text className={`${META_CLASS} min-h-4`} numberOfLines={1}>
+        <GitHubFacts>{children}</GitHubFacts>
+      </Text>
+    </View>
   );
 }
 
@@ -169,7 +218,7 @@ export function GitHubChangedFileRow({
         {cells}
         {/* Nothing folds open here: the arrow says that the row opens the file. It stands where
             the other rows have their button, so the counts line up. */}
-        <View className="-mr-4 w-15 items-end pr-[15px]">
+        <View className="-mr-3 w-15 items-end pr-[15px]">
           {onOpen ? (
             <SymbolView name="arrow.up.right" size={14} tintColorClassName="accent-icon-muted" />
           ) : null}
@@ -212,7 +261,7 @@ export function GitHubChangedFileRow({
         )}
       </View>
       {expanded ? (
-        <View className="px-4">
+        <View className="border-t border-border">
           <GitHubPatch
             path={row.name}
             patch={patch}
@@ -256,7 +305,7 @@ export function RowTime({ date }: { date: string | undefined }) {
         hour12: true,
       })}
     >
-      <RelativeTime timestamp={date} />
+      <RelativeTime timestamp={date} ago />
     </Text>
   );
 }

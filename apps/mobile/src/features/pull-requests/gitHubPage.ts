@@ -95,11 +95,6 @@ export function gitHubOpenPatches(
     : new Map<string, number>();
 }
 
-/** Inside a repository the button names it. */
-export function gitHubProjectsLabel(repository: string, projects: string) {
-  return gitHubRepositoryName(repository) || projects;
-}
-
 /** One menu entry per repository, the open one checked, and the way back to all of them last. */
 export function gitHubProjectActions(
   projects: readonly GitHubProject[],

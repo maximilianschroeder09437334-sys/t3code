@@ -55,8 +55,8 @@ const resolveOptions = <Key extends string>(
 // A 12dp inset keeps 16dp chips concentric with Android's 28dp ScreenContent corner.
 const ROW_STYLE =
   Platform.OS === "android"
-    ? { paddingHorizontal: 12, paddingTop: 12, paddingBottom: 8, gap: 8 }
-    : { paddingHorizontal: 16, paddingTop: 2, paddingBottom: 10, gap: 8 };
+    ? { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12, gap: 8 }
+    : { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12, gap: 8 };
 const id = (field: string, value: string) => JSON.stringify([field, value]);
 function choices(field: string, options: Readonly<Record<string, string>>, selected: string) {
   return Object.entries(options).map(([value, title]) => ({
@@ -436,13 +436,6 @@ export function PullRequestListFilters(props: {
         active={props.filters.state !== "open"}
         accessibilityLabel={gt`Filter by state`}
         actions={props.filters.stateActions}
-        onSelect={select}
-      />
-      <ListFilterMenu
-        label={m(INVOLVEMENT[props.filters.involvement])}
-        active={props.filters.involvement !== "all"}
-        accessibilityLabel={gt`Filter by involvement`}
-        actions={props.filters.involvementActions}
         onSelect={select}
       />
       <ListFilterMenu

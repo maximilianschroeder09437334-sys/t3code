@@ -1,14 +1,17 @@
 import { expect, it } from "@effect/vitest";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import * as DateTime from "effect/DateTime";
 import {
   gitHubChangesStep,
   gitHubDatedInput,
   gitHubDefaultBranch,
   gitHubFileChange,
+  gitHubFilesSteps,
   gitHubNextStep,
   gitHubPatchOf,
   gitHubProjects,
   gitHubStepTitle,
+  groupGitHubRows,
   type GitHubStep,
 } from "./gitHubNavigation.ts";
 import type { EnvironmentProject } from "./state/models.ts";
@@ -149,4 +152,67 @@ it("offers the repository's own default branch, never one that is not there", ()
   expect(gitHubDefaultBranch(branches(["topic", "master"]))).toBe("master");
   expect(gitHubDefaultBranch(branches(["topic"]))).toBeUndefined();
   expect(gitHubDefaultBranch(null)).toBeUndefined();
+});
+
+it("opens the files of a branch's newest commit, and of a commit, with the same path", () => {
+  const sha = "b".repeat(40);
+  const root: GitHubStep = {
+    title: "",
+    input: { repository: "", view: "repositories", revision: "", page: 1 },
+  };
+  const repository = gitHubNextStep({ kind: "repository", name: "me/app", sha: "" }, "")!;
+  const main = { kind: "branch", name: "main", sha };
+  const branch = gitHubNextStep(main, "me/app")!;
+  const fromBranches = gitHubFilesSteps([root, repository], [main], sha);
+  expect(fromBranches?.map((step) => step.input.view)).toEqual([
+    "repositories",
+    "branches",
+    "commits",
+    "changes",
+    "tree",
+  ]);
+  expect(gitHubFilesSteps([root, repository, branch], [], sha)).toEqual(fromBranches);
+  expect(gitHubFilesSteps([root, repository], [], sha)).toBeNull();
+  expect(gitHubFilesSteps([root, repository, branch], [], undefined)).toBeNull();
+});
+
+it("groups repositories by use in T3, branches by default and commits by day", () => {
+  const titles = {
+    projects: "T3 projects",
+    others: "Other repositories",
+    defaultBranch: "Default branch",
+    newest: "Newest branches",
+    today: "Today",
+    yesterday: "Yesterday",
+  };
+  const row = (kind: string, name: string, date?: string) => ({
+    kind,
+    name,
+    sha: name,
+    ...(date ? { date } : {}),
+  });
+  const project = { id: ProjectId.make("a"), name: "a", repository: "Me/App", names: ["a"] };
+  const group = (view: GitHubStep["input"]["view"], rows: ReturnType<typeof row>[]) =>
+    groupGitHubRows(view, rows, "main", [project], titles).map((entry) => [
+      entry.title,
+      entry.rows.map(({ name }) => name),
+    ]);
+  expect(group("repositories", [row("repository", "me/b"), row("repository", "me/app")])).toEqual([
+    ["T3 projects", ["me/app"]],
+    ["Other repositories", ["me/b"]],
+  ]);
+  expect(group("branches", [row("branch", "x")])).toEqual([["Newest branches", ["x"]]]);
+  const now = DateTime.formatIso(DateTime.nowUnsafe());
+  expect(
+    group("commits", [
+      row("commit", "1", now),
+      row("commit", "2", now),
+      row("commit", "3", "2020-05-04T12:00:00Z"),
+    ]),
+  ).toEqual([
+    ["Today", ["1", "2"]],
+    [expect.stringContaining("2020"), ["3"]],
+  ]);
+  expect(group("tree", [row("tree", "src")])).toEqual([[undefined, ["src"]]]);
+  expect(group("tree", [])).toEqual([]);
 });

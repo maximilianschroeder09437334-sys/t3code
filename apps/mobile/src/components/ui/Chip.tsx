@@ -23,6 +23,8 @@ export function Chip(props: {
   readonly selectedStyle?: "filled" | "glow";
   readonly icon?: AppSymbolName;
   readonly leading?: ReactNode;
+  /** Shown muted behind the label. */
+  readonly count?: number | undefined;
   readonly trailingIcon?: AppSymbolName;
   readonly size?: "small" | "default";
   readonly glass?: boolean;
@@ -61,6 +63,17 @@ export function Chip(props: {
       >
         {props.label}
       </AppText>
+      {props.count === undefined ? null : (
+        <AppText
+          textRole={small ? "caption" : "footnote"}
+          className={cn(
+            "tabular-nums",
+            filled ? "text-primary-foreground" : "text-foreground-muted",
+          )}
+        >
+          {props.count}
+        </AppText>
+      )}
       {props.trailingIcon ? (
         <SymbolView name={props.trailingIcon} size={11} tintColorClassName={iconColor} />
       ) : null}
