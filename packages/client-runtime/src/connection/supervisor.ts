@@ -108,8 +108,11 @@ const CONNECTS_AFTER_USE_MS = 30_000;
 // An open phone app tries this soon although the device reports offline. The report can stay
 // wrong, above all behind a VPN that is still starting, and no "online" may follow.
 const OFFLINE_RETRY_DELAY_MS = 1_000;
-// After this many failures under an offline report it is probably right, so tries get rarer.
-const OFFLINE_FAST_RETRIES = 8;
+// Someone is looking at an open phone app, so after opening it waits at most this long between
+// tries. After this many failures the host or the network is probably really down, so tries get
+// rarer to spare the battery.
+const PHONE_FAST_RETRY_MAX_DELAY_MS = 1_000;
+const PHONE_FAST_RETRIES = 15;
 const OFFLINE_RETRY_MAX_DELAY_MS = 30_000;
 // How long an opened phone app waits for the platform's wakeup before it connects without it.
 const LOST_WAKEUP_AFTER_MS = 250;
@@ -259,9 +262,16 @@ export interface EnvironmentSupervisorOptions {
   readonly rememberConnectedRoute?: (routeId: string) => Effect.Effect<void>;
 }
 
-function retryDelayMs(failureCount: number, random: number, foreground: boolean): number {
-  const base = foreground ? 250 : RETRY_BASE_DELAY_MS;
-  const maximum = foreground ? 4_000 : RETRY_MAX_DELAY_MS;
+type RetryPace = "background" | "foreground" | "phone-open";
+
+const RETRY_PACES: Record<RetryPace, { readonly base: number; readonly maximum: number }> = {
+  background: { base: RETRY_BASE_DELAY_MS, maximum: RETRY_MAX_DELAY_MS },
+  foreground: { base: 250, maximum: 4_000 },
+  "phone-open": { base: 250, maximum: PHONE_FAST_RETRY_MAX_DELAY_MS },
+};
+
+function retryDelayMs(failureCount: number, random: number, pace: RetryPace): number {
+  const { base, maximum } = RETRY_PACES[pace];
   const ceiling = Math.min(maximum, base * 2 ** (failureCount + 1));
   return Math.round(ceiling / 2 + (ceiling / 2) * random);
 }
@@ -2060,9 +2070,12 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       // Without a wakeup nothing else marks the app as open.
       const keepsTryingOffline: boolean =
         (yield* Ref.get(intent)).network === "offline" && isPhoneAppOpen();
-      const fastRetry = keepsTryingOffline
-        ? backoffFailures <= OFFLINE_FAST_RETRIES
-        : yield* Ref.get(foregroundFastRetry);
+      const pace: RetryPace =
+        isPhoneAppOpen() && backoffFailures <= PHONE_FAST_RETRIES
+          ? "phone-open"
+          : !keepsTryingOffline && (yield* Ref.get(foregroundFastRetry))
+            ? "foreground"
+            : "background";
       // Use the first jittered delay once without resetting the ladder. Even a wake during
       // every failed attempt must leave a full backoff between accelerated retries.
       retryAfterWake =
@@ -2075,20 +2088,16 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       const delayMs = awaitingApproval
         ? APPROVAL_PENDING_RETRY_DELAY_MS
         : firstLoss
-          ? fastRetry
+          ? pace !== "background"
             ? 0
             : Math.round(SESSION_LOSS_RETRY_DELAY_MS * (0.5 + (yield* Random.next) / 2))
           : error.reason === "approval-pending"
             ? Math.max(
                 APPROVAL_PENDING_RETRY_DELAY_MS,
-                retryDelayMs(backoffFailures - 1, yield* Random.next, fastRetry),
+                retryDelayMs(backoffFailures - 1, yield* Random.next, pace),
               )
             : Math.min(
-                retryDelayMs(
-                  retryAfterWake ? 0 : backoffFailures - 1,
-                  yield* Random.next,
-                  fastRetry,
-                ),
+                retryDelayMs(retryAfterWake ? 0 : backoffFailures - 1, yield* Random.next, pace),
                 keepsTryingOffline ? OFFLINE_RETRY_MAX_DELAY_MS : RETRY_MAX_DELAY_MS,
               );
       pendingRetry = Option.map(attemptSpan, (previousAttempt) => ({

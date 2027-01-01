@@ -34,7 +34,9 @@ class T3NetworkPackage : Package {
 }
 
 /**
- * Clients like [base], but every request gets a new connection that is closed right after it.
+ * Clients like [base], but every request gets a new connection that is closed right after it. Only
+ * a redirect or a retry inside the same call may go on using the connection of that call.
+ *
  * HTTP/2 would put all requests to a host on one connection, and one that is kept after its request
  * may be dead when the next one takes it. The price is one more handshake per request; the
  * WebSocket carries nearly all traffic.

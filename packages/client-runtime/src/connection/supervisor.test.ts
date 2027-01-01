@@ -395,10 +395,51 @@ it.effect("an open phone app keeps trying while the offline report stays", () =>
     yield* client.wake("application-active-long");
     yield* TestClock.adjust("1 millis");
     expect(client.dials).toBe(1);
-    // The quick delays of an opened app: at most 0.5, 1, and 2 seconds.
-    yield* TestClock.adjust("4 seconds");
+    // The quick delays of an opened app: at most 0.5, 1, and 1 seconds.
+    yield* TestClock.adjust("2500 millis");
     expect(client.dials).toBe(4);
     expect(yield* client.phase).toBe("connected");
+  }),
+);
+
+it.effect.each([
+  { client: "an open phone app", app: "active", quick: 1_000 },
+  { client: "a desktop", app: undefined, quick: 4_000 },
+] as const)("$client waits at most $quick ms between its first tries", ({ app, quick }) =>
+  Effect.gen(function* () {
+    const client = yield* makeOfflineClient({
+      app,
+      network: "online",
+      refusedDials: Number.POSITIVE_INFINITY,
+    });
+    yield* client.wake("application-active-long");
+    yield* TestClock.adjust("1 millis");
+    const longestWait = Effect.fnUntraced(function* (untilDials: number) {
+      let longest = 0;
+      let waited = 0;
+      for (let dials = client.dials; client.dials < untilDials; waited += 10) {
+        if (client.dials > dials) {
+          longest = Math.max(longest, waited);
+          waited = 0;
+          dials = client.dials;
+        }
+        yield* TestClock.adjust("10 millis");
+      }
+      return Math.max(longest, waited);
+    });
+    const first = yield* longestWait(client.dials + 12);
+    expect(first).toBeGreaterThan(quick / 2);
+    expect(first).toBeLessThanOrEqual(quick + 10);
+    // A host that stays away costs an open phone app no more than before.
+    yield* TestClock.adjust("1 minute");
+    const dials = client.dials;
+    yield* TestClock.adjust("10 minutes");
+    expect(client.dials - dials).toBeLessThanOrEqual(300);
+    expect(client.dials - dials).toBeGreaterThanOrEqual(149);
+    // Opening it again makes it quick again.
+    yield* client.wake("application-active-long");
+    yield* TestClock.adjust("1 millis");
+    expect(yield* longestWait(client.dials + 12)).toBeLessThanOrEqual(quick + 10);
   }),
 );
 
