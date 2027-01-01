@@ -396,6 +396,38 @@ describe("writes that fail without a connection", () => {
     expect(pushed).toHaveLength(2);
   });
 
+  it("keeps a note too long to share through reloads, until it is shortened", () => {
+    const storage = new Map<string, string>();
+    const long = { customAnswer: `${"x".repeat(16_383)}\u{1F600}`, selectedOptionValues: ["Wide"] };
+    const first = setup(storage);
+    first.sync.localEdit(target, long, "note");
+    first.sync.localEdit({ ...target, questionId: "cleared" }, { customAnswer: "" }, "note");
+    const [[key, stored]] = [...storage] as [[string, string]];
+    storage.set(key, JSON.stringify([{ target: "unreadable" }, ...JSON.parse(stored)]));
+
+    // Saving another answer writes the whole list again.
+    setup(storage).sync.localEdit({ ...target, questionId: "other" }, older, "note");
+    const next = setup(storage);
+    expect(Object.fromEntries(next.local)).toEqual({
+      note: long,
+      cleared: { customAnswer: "" },
+      other: older,
+    });
+    next.sync.receive(environmentId, { drafts: [] });
+    next.sync.receive(
+      environmentId,
+      snapshot("pc", older, "note", "request-1", "2026-12-05T12:00:00.000Z"),
+    );
+    next.sync.setFocused(target, true);
+    next.sync.setFocused(target, false);
+    expect(next.local.get("note")).toEqual(long);
+    expect(next.pushed.map((write) => write.questionId).sort()).toEqual(["cleared", "other"]);
+
+    next.sync.localEdit(target, typed, "note");
+    next.advance(USER_INPUT_NOTE_DEBOUNCE_MS);
+    expect(next.pushed.slice(2)).toEqual([{ questionId: "note", answer: typed }]);
+  });
+
   it("forgets the unsent text of a survey that closed", async () => {
     const { sync, pushed } = await editOffline();
     sync.requestsResolved(environmentId, threadId, [], ["request-1"]);
