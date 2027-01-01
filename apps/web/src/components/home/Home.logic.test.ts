@@ -8,6 +8,7 @@ import {
   formatHomeCounts,
   formatHomeDuration,
   formatHomeTimeLabel,
+  homeClockLabel,
   homeComposerProjectRef,
   homeTimeIsWaiting,
 } from "./Home.logic";
@@ -170,6 +171,13 @@ describe("Home display helpers", () => {
     expect(formatHomeCounts({ needs: 0, waiting: 0, done: 0, wrapped: 0, running: 0 })).toBe("");
   });
 
+  it("writes clock times with AM/PM unless 24-hour is set", () => {
+    const at = "2026-11-21T13:05:00.000Z";
+    expect(homeClockLabel(at, "UTC", "locale")).toBe("1:05 PM");
+    expect(homeClockLabel(at, "UTC", "24-hour")).toBe("13:05");
+    expect(homeClockLabel("not a date", "UTC")).toBeNull();
+  });
+
   it("formats waiting, running, completed, and stopped timestamps", () => {
     const now = "2026-11-21T14:00:00.000Z";
     expect(
@@ -182,7 +190,7 @@ describe("Home display helpers", () => {
         now,
         "UTC",
       ),
-    ).toBe("waiting on you for 8 min since 13:52");
+    ).toBe("waiting on you for 8 min since 1:52 PM");
     expect(
       formatHomeTimeLabel(
         makeThreadFixture({

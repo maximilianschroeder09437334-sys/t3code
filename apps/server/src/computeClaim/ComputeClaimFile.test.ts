@@ -141,15 +141,15 @@ describe("readComputeClaimSnapshot", () => {
     });
   });
 
-  it("uses whole seconds for grace, then only displays unreleased records up to 30 minutes", () => {
+  it("uses whole seconds for grace, then only displays unreleased records for 6 hours", () => {
     const job = { owner: "x", thread: "child", eta: NOW_S - 600, progress_at: NOW_S };
     writeStatus({ claims: [job] });
     expect(readComputeClaimSnapshot(paths, NOW_MS + 999).claim?.owner).toBe("x");
     const late = readComputeClaimSnapshot(paths, NOW_MS + 1000);
     expect(late).toMatchObject({ claim: null, claims: [], overdue: [{ threadId: "child" }] });
     expect(computeStopTargets(late, "now", NOW_MS).size).toBe(0);
-    expect(readComputeClaimSnapshot(paths, NOW_MS + 1_200_000).overdue).toHaveLength(1);
-    expect(readComputeClaimSnapshot(paths, NOW_MS + 1_201_000).overdue).toBeUndefined();
+    expect(readComputeClaimSnapshot(paths, NOW_MS + 21_000_000).overdue).toHaveLength(1);
+    expect(readComputeClaimSnapshot(paths, NOW_MS + 21_001_000).overdue).toBeUndefined();
     writeStatus({ claims: [{ ...job, thread: "new", eta: NOW_S + 60 }] });
     expect(readComputeClaimSnapshot(paths, NOW_MS).overdue).toBeUndefined();
     writeStatus({ claims: [] });
@@ -214,7 +214,7 @@ describe("stop messages", () => {
       expect([...targets.keys()]).toEqual(["a", "b", "q"]);
       expect(targets.get("a")).toContain('"one, three"');
       expect(targets.get("b")).toBe(claimerStopMessage({ mode, what: "two", holdUntil: NOW_MS }));
-      expect(targets.get("q")).toContain("queued");
+      expect(targets.get("q")).toContain("asked the running compute jobs to stop");
     }
   });
 
@@ -227,8 +227,6 @@ describe("stop messages", () => {
     expect(claimerStopMessage({ mode: "after-save-point", what: "scan", holdUntil })).toContain(
       "next save point",
     );
-    expect(waiterStopMessage({ holder: "Pipeline", holdUntil })).toContain(
-      formatClaimClock(holdUntil),
-    );
+    expect(waiterStopMessage({ holdUntil })).toContain(formatClaimClock(holdUntil));
   });
 });

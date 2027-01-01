@@ -8,7 +8,10 @@ import {
   displayClaims,
   runningClaims,
 } from "@t3tools/client-runtime/state/compute-claim-view";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  type AtomCommandResult,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import type { ComputeClaimSnapshot, ComputeClaimStopMode } from "@t3tools/contracts/computeClaim";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { CpuIcon } from "lucide-react";
@@ -42,19 +45,19 @@ function ClaimDetails(props: {
   const held = gaming.enabled || stopRequest !== null;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const run = (action: () => Promise<unknown>) => {
+  const run = (action: () => Promise<AtomCommandResult<unknown, unknown>>) => {
     setPending(true);
     setError(null);
     action()
+      .then((result) => {
+        if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+      })
       .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : gt`Failed`))
       .finally(() => setPending(false));
   };
   // The reply cannot prove which listed job was told, so only a failed Stop is reported here.
   const stop = (mode: ComputeClaimStopMode) =>
-    run(async () => {
-      const result = await stopComputeClaim(props.environmentId, mode);
-      if (result._tag === "Failure") throw squashAtomCommandFailure(result);
-    });
+    run(() => stopComputeClaim(props.environmentId, mode));
   return (
     <div role="group" aria-label={machine} className="flex flex-col gap-3 p-3 text-sm">
       <div className="font-medium wrap-anywhere">{machine}</div>
@@ -70,7 +73,7 @@ function ClaimDetails(props: {
           ))}
         </div>
       )}
-      {!busy && !held && props.selected && (
+      {jobs.length === 0 && !held && props.selected && (
         <p className="text-muted-foreground">
           <T>Compute is free right now.</T>
         </p>
@@ -195,6 +198,7 @@ export function ComputeClaimIndicator(props: {
   const jobs = groups.flatMap(({ snapshot }) => runningClaims(snapshot));
   const claim = jobs.toSorted((a, b) => a.etaAt - b.etaAt)[0] ?? null;
   const { gaming, stopRequest } = shown.snapshot;
+  const unconfirmed = groups.some(({ snapshot }) => snapshot.overdue?.length);
   const count = groups.reduce(
     (sum, { snapshot }) => sum + (runningClaims(snapshot).length ? snapshot.queue.length : 0),
     0,
@@ -213,7 +217,9 @@ export function ComputeClaimIndicator(props: {
         ? gt`Compute blocked for gaming`
         : stopRequest
           ? gt`New compute on hold`
-          : gt`Compute is free`
+          : unconfirmed
+            ? gt`Compute may still be in use`
+            : gt`Compute is free`
       : overdue
         ? gt`Compute claim: ${{ owner }}, ${{ overdue }} overdue, ${{ count }} queued`
         : gt`Compute claim: ${{ owner }}, ${{ left: time }} left, ${{ count }} queued`;
@@ -226,7 +232,7 @@ export function ComputeClaimIndicator(props: {
       >
         <CpuIcon
           className={
-            claim === null && !gaming.enabled && !stopRequest
+            claim === null && !gaming.enabled && !stopRequest && !unconfirmed
               ? "size-3.5 text-muted-foreground"
               : "size-3.5"
           }
@@ -244,6 +250,10 @@ export function ComputeClaimIndicator(props: {
         ) : stopRequest ? (
           <span className="max-sm:sr-only">
             <T>On hold</T>
+          </span>
+        ) : unconfirmed ? (
+          <span className="max-sm:sr-only">
+            <T>Unsure</T>
           </span>
         ) : null}
       </PopoverTrigger>

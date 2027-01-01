@@ -59,11 +59,8 @@ export function claimerStopMessage(input: {
     : `The user pressed "Stop after next save point" on the compute claim "${input.what}". Finish the step you are on up to its next save point (commit, push or checkpoint), then stop the run and release the claim. ${hold}`;
 }
 
-export function waiterStopMessage(input: {
-  readonly holder: string;
-  readonly holdUntil: number;
-}): string {
-  return `The user stopped the running compute claim (held by "${input.holder}"). Your queued compute run must not start before ${formatClaimClock(input.holdUntil)}. Keep working on anything that does not need heavy compute; ask again after that time.`;
+export function waiterStopMessage(input: { readonly holdUntil: number }): string {
+  return `The user asked the running compute jobs to stop. Your queued compute run must not start before ${formatClaimClock(input.holdUntil)}. Keep working on anything that does not need heavy compute; ask again after that time.`;
 }
 
 export function computeStopTargets(
@@ -85,7 +82,7 @@ export function computeStopTargets(
   }
   for (const waiter of snapshot.queue) {
     if (waiter.threadId && !targets.has(waiter.threadId)) {
-      targets.set(waiter.threadId, waiterStopMessage({ holder: snapshot.claim.owner, holdUntil }));
+      targets.set(waiter.threadId, waiterStopMessage({ holdUntil }));
     }
   }
   return targets;
@@ -162,7 +159,8 @@ const make = Effect.gen(function* () {
       if (delivered) notified.push(targetThreadId);
     }
     return { notifiedThreadIds: notified, holdUntil };
-  });
+    // Once the hold is written, a client that disconnects must not keep later threads from hearing it.
+  }, Effect.uninterruptible);
 
   const setGaming: (input: ComputeClaimSetGamingInput) => Effect.Effect<void, ComputeClaimError> =
     Effect.fn("ComputeClaimService.setGaming")(function* (input) {

@@ -22,7 +22,7 @@ const compute = vi.hoisted(() => ({
     _tag: "Success",
     value: { notifiedThreadIds: ["t"], holdUntil: 0 },
   })),
-  gaming: vi.fn(async () => {}),
+  gaming: vi.fn(async () => ({ _tag: "Success" })),
 }));
 vi.mock("../../state/environments", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../state/environments")>()),
@@ -140,6 +140,18 @@ it("keeps controls on connected machines and ignores expired jobs for Stop", asy
   await screen.rerender(header());
   await expect.element(screen.getByRole("button", { name: "New compute on hold" })).toBeVisible();
   expect(page.getByText("First job").elements()).toHaveLength(0);
+  compute.snapshots[1] = { environmentId: a, snapshot: { ...laptop, overdue: [late] } };
+  await screen.rerender(header());
+  const unsure = screen.getByRole("button", { name: "Compute may still be in use" });
+  await expect.element(unsure).toBeVisible();
+  await expect.element(page.getByText(/Past its planned end, may be done/)).toBeVisible();
+  expect(page.getByText("Compute is free right now.").elements()).toHaveLength(0);
+  compute.gaming.mockResolvedValueOnce({
+    _tag: "Failure",
+    cause: Cause.fail(new Error("Gaming not written")),
+  } as never);
+  await page.getByRole("button", { name: "2 h" }).click();
+  await expect.element(page.getByText("Gaming not written")).toBeVisible();
 });
 
 it.each([

@@ -8,8 +8,10 @@ import {
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { formatHistoryClockTime } from "@t3tools/client-runtime/state/threadHistoryTime";
 import { threadWaitKey, type ResolvedThreadWait } from "@t3tools/client-runtime/state/thread-wait";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
+import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "../../i18n/messages";
 import { resolveSidebarThreadStatus, type SidebarThreadWait } from "../Sidebar.logic";
@@ -163,14 +165,14 @@ export function homeThreadWasStopped(thread: EnvironmentThreadShell): boolean {
   return status === "cancelled" || status === "interrupted" || status === "rolled_back";
 }
 
-export function homeClockLabel(value: string | null | undefined, timeZone?: string): string | null {
-  if (!value || !Number.isFinite(Date.parse(value))) return null;
-  return new Intl.DateTimeFormat(undefined, {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-    ...(timeZone ? { timeZone } : {}),
-  }).format(new Date(value));
+/** AM/PM like the other dates in T3, unless the user picked 24-hour. */
+export function homeClockLabel(
+  value: string | null | undefined,
+  timeZone?: string,
+  timestampFormat?: TimestampFormat,
+): string | null {
+  if (!value) return null;
+  return formatHistoryClockTime(value, timeZone, { hour12: timestampFormat !== "24-hour" }) || null;
 }
 
 /** Whether the card's time says "waiting …" (the thread's own Waiting, not waiting on you). */
@@ -188,6 +190,7 @@ export function formatHomeTimeLabel(
   timeZone?: string,
   wait?: SidebarThreadWait,
   section?: HomeSection,
+  timestampFormat?: TimestampFormat,
 ): string {
   const nowMs = Date.parse(now);
   const status = resolveSidebarThreadStatus(thread, wait);
@@ -201,7 +204,9 @@ export function formatHomeTimeLabel(
   if (status === "approval" || status === "input" || status === "request") {
     const since = thread.pendingUserInputAt ?? thread.latestRun?.completedAt ?? thread.updatedAt;
     const age = elapsedLabel(since, nowMs) ?? formatHomeDuration(0);
-    const at = isSameLocalDay(since, nowMs, timeZone) ? homeClockLabel(since, timeZone) : null;
+    const at = isSameLocalDay(since, nowMs, timeZone)
+      ? homeClockLabel(since, timeZone, timestampFormat)
+      : null;
     return `waiting on you for ${age}${at ? ` since ${at}` : ""}`;
   }
   if (homeThreadWasStopped(thread)) {

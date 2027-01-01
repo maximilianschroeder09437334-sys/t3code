@@ -1,3 +1,5 @@
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import { useAtomValue } from "@effect/atom-react";
@@ -933,7 +935,11 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
     });
     setStoppingId(null);
     if (result._tag === "Failure") {
-      toastManager.add({ type: "error", title: gt`Could not stop subagent` });
+      toastManager.add({
+        type: "error",
+        title: gt`Could not stop subagent`,
+        description: thrownErrorMessage(squashAtomCommandFailure(result), m),
+      });
     }
   };
 

@@ -1,4 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   resolveOverviewSubagentStopTarget,
   type OverviewSubagentStopTarget,
@@ -66,7 +68,10 @@ export function useSubagentStop(props: {
         : interruptTurn({ environmentId: props.environmentId, input: target.input })
     ).finally(() => setPhase("idle"));
     if (result._tag === "Failure") {
-      Dialog.alert(workflow ? gt`Could not stop workflow` : gt`Could not stop agent`);
+      Dialog.alert(
+        workflow ? gt`Could not stop workflow` : gt`Could not stop agent`,
+        thrownErrorMessage(squashAtomCommandFailure(result), messages),
+      );
     }
   };
 

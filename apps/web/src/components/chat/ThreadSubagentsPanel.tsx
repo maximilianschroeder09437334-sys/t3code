@@ -1,3 +1,5 @@
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
 import { textDirection } from "~/textDirection";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -954,6 +956,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
         type: "error",
         title:
           target.kind === "workflow" ? gt`Could not stop workflow` : gt`Could not stop subagent`,
+        description: thrownErrorMessage(squashAtomCommandFailure(result), m),
       });
     }
   };

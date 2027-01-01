@@ -330,6 +330,7 @@ export default function SideThreadPane(props: {
           stopTarget.kind === "workflow"
             ? gt`Could not stop workflow`
             : gt`Could not stop subagent`,
+        description: thrownErrorMessage(squashAtomCommandFailure(result), m),
       });
     }
   };

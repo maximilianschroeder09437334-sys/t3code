@@ -11104,6 +11104,42 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("keeps showing a command while Claude may answer a subagent that ended with it", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      const agent = { taskId: "agent-with-command", toolUseId: "toolu_agent_with_command" };
+      yield* h.startTurn("Run both in background.");
+      yield* h.claude.emitAll([
+        wakeTaskStarted,
+        F.taskStarted({
+          ...agent,
+          description: "Look",
+          isBackgrounded: true,
+          taskType: "local_agent",
+        }),
+        F.taskNotification({ ...agent, summary: "Looked." }),
+        wakeNotification,
+        turnOneResult,
+      ]);
+      yield* h.awaitTerminal(1);
+      yield* h.awaitRoster(WAKE_TASK_ID);
+      yield* h.claude.emitAndWait(wakeTurnInit);
+      yield* h.claude.emitAndWait(wakeAssistant);
+      yield* h.awaitContinuation(1);
+      yield* h.startWakeTurn("Background task completed.", { providerTurnOrdinal: 2 });
+      yield* h.claude.emitAndWait(
+        F.assistantToolUse({ id: "toolu_in_agent_wake", name: "Read", input: {} }),
+      );
+      yield* h.claude.emitAndWait(
+        F.toolResult({ toolUseId: "toolu_in_agent_wake", content: "one" }),
+      );
+      assert.deepStrictEqual(
+        h.publishedRoster().map((task) => task.taskId),
+        [WAKE_TASK_ID],
+      );
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("stops showing two commands that ended together between turns", () =>
     Effect.gen(function* () {
       const h = yield* makeClaudeHarness();

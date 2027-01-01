@@ -21,7 +21,8 @@ export const STOP_HOLD_MINUTES = 30;
 
 // The tool compares integer seconds. Keeping a record visible never extends its reservation.
 const CLAIM_GRACE_S = 10 * 60;
-const OVERDUE_DISPLAY_S = 30 * 60;
+// The tool never prunes a record whose owner crashed. Real releases came at most 4 hours late.
+const OVERDUE_DISPLAY_S = 6 * 60 * 60;
 const QUEUE_STALE_S = 15 * 60;
 
 export interface ComputeClaimPaths {

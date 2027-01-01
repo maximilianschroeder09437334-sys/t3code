@@ -7929,6 +7929,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               readonly task: OrchestrationV2PendingBackgroundTask;
               // The notice's run id, which the wake turn answering it names as its origin.runId.
               readonly runId?: string;
+              // The turn also left a background subagent's notice, which Claude may answer first.
+              afterSubagentWake?: boolean;
             }
           >
         >();
@@ -9018,6 +9020,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           const runIds = new Set<string | undefined>();
           for (const [taskId, entry] of held) {
             if (entry.providerTurnId === turn.providerTurnId) continue;
+            if (entry.afterSubagentWake) return new Set<string>();
             answered.add(taskId);
             runIds.add(entry.runId);
           }
@@ -12635,6 +12638,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     input.result,
                     input.context.providerTurnId,
                   );
+                  for (const entry of held.values()) {
+                    entry.afterSubagentWake =
+                      entry.providerTurnId === input.context.providerTurnId &&
+                      input.context.owesSubagentWake === true;
+                  }
                   if (heldForTurn.length > 0) {
                     yield* markWakeEligibleOpaqueBackgroundTasks(nativeThreadId, heldForTurn);
                   }

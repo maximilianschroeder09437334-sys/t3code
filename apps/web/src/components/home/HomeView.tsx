@@ -722,7 +722,9 @@ export function HomeView() {
           <HomeSinceFeed
             entries={feedEntries}
             nowMs={Date.parse(now)}
-            seenLabel={feedSeenAt === null ? null : homeClockLabel(feedSeenAt)}
+            seenLabel={
+              feedSeenAt === null ? null : homeClockLabel(feedSeenAt, undefined, timestampFormat)
+            }
             projectName={(thread) =>
               parkedProjectNames.get(`${thread.environmentId}:${thread.projectId}`) ?? null
             }
@@ -859,6 +861,7 @@ function HomeRowCard({
   const gt = useGT();
   const resolveMessage = useMessages();
   const [chainOpen, setChainOpen] = useState(false);
+  const timestampFormat = useClientSettings((s) => s.timestampFormat);
   const { thread } = row;
   const hasUnsentDraft = useThreadHasUnsentDraft(homeThreadRef(thread));
   const status = resolveSidebarThreadStatus(thread, row.wait);
@@ -922,7 +925,7 @@ function HomeRowCard({
   const time = (
     <span className={cn("flex shrink-0 items-center gap-1.5 text-xs tabular-nums", timeColor)}>
       <TimeIcon className="size-3.5" aria-hidden="true" />
-      {formatHomeTimeLabel(thread, now, undefined, row.wait, row.section)}
+      {formatHomeTimeLabel(thread, now, undefined, row.wait, row.section, timestampFormat)}
     </span>
   );
 

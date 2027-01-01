@@ -42,11 +42,7 @@ export function stopComputeClaim(environmentId: EnvironmentId, mode: ComputeClai
 }
 
 /** `untilMs` ends the gaming window at that time; omit it to hold until it is switched off. */
-export function setComputeGaming(
-  environmentId: EnvironmentId,
-  enabled: boolean,
-  untilMs?: number,
-): Promise<unknown> {
+export function setComputeGaming(environmentId: EnvironmentId, enabled: boolean, untilMs?: number) {
   return runAtomCommand(appAtomRegistry, computeClaimEnvironment.setGaming, {
     environmentId,
     input: untilMs === undefined ? { enabled } : { enabled, until: untilMs },
