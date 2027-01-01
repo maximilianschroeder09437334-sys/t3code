@@ -66,10 +66,14 @@ describe("Spec: Connection Lifecycle, Routing, Wakeups, and Registry", () => {
         Story.Client.registerRelay(remote),
         Story.Client.awaitPhase(remote, "offline"),
 
+        // An open phone app would try on its own; only the online report may connect here.
+        Story.do("the app is left", (state) => state.platform.appState.set("background")),
         Story.Network.crashConnectivityStream(),
         Story.advance("2 seconds"),
+        Connection.expectTransport(remote, { socketCount: 0 }),
         Story.Network.setStatus("online"),
         Story.Client.awaitConnected(remote, { minGeneration: 1 }),
+        Story.do("the app is opened", (state) => state.platform.appState.set("active")),
 
         Connection.seedServerConfigCache(remote),
         Connection.setEndpoint(remote, { socketOpenDelay: "50 millis" }),
@@ -948,6 +952,8 @@ describe("Spec: Connection Lifecycle, Routing, Wakeups, and Registry", () => {
           httpRequests: { pathname: "/oauth/token", increased: true },
         }),
 
+        // An open phone app would keep the attempt.
+        Story.do("the app is left", (state) => state.platform.appState.set("background")),
         Story.Network.setStatus("offline"),
         Story.Client.awaitPhase(setupTimeoutBox, "offline"),
         Connection.setOAuthTokenBehavior(setupTimeoutBox, "ok"),
