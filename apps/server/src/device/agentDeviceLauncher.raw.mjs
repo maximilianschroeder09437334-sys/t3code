@@ -130,7 +130,18 @@ const env = { ...process.env, ELECTRON_RUN_AS_NODE: "1" };
 delete env.AGENT_DEVICE_DAEMON_BASE_URL;
 delete env.AGENT_DEVICE_DAEMON_AUTH_TOKEN;
 delete env.AGENT_DEVICE_CONFIG;
-const child = NodeChildProcess.spawn(node, [entry, ...command], { stdio: "inherit", env });
+// DeviceService can close a retired session without a console. Inheriting its handles
+// defeats windowsHide, so relay the output (including SESSION_NOT_FOUND) over pipes.
+const backgroundClose = platform === "win32" && name === "close" && !process.stdin.isTTY;
+const child = NodeChildProcess.spawn(node, [entry, ...command], {
+  stdio: backgroundClose ? ["ignore", "pipe", "pipe"] : "inherit",
+  windowsHide: backgroundClose,
+  env,
+});
+if (backgroundClose) {
+  child.stdout?.pipe(process.stdout);
+  child.stderr?.pipe(process.stderr);
+}
 // Stopping the launcher must stop agent-device too, or the child outlives it and keeps the device.
 const forwardedSignals = ["SIGTERM", "SIGINT"];
 const forwardSignal = (signal) => {

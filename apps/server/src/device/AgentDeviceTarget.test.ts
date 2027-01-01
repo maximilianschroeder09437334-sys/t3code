@@ -182,6 +182,56 @@ exec '${process.execPath.replaceAll("'", "'\"'\"'")}' "$@"
     ),
   );
 
+  it.effect("hides the Windows fallback close and forwards its output and exit code", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-device-close-" });
+      const entryPath = path.join(dir, "cli.mjs");
+      yield* fs.writeFileString(
+        entryPath,
+        'console.log(process.argv[2]); console.error("SESSION_NOT_FOUND"); process.exitCode = 23;',
+      );
+      const cmd = yield* bindAgentDeviceLauncher({
+        entryPath,
+        stateDir: dir,
+        session: "t3-close",
+        targetArgs: ["--config", path.join(dir, "host.json"), "--session", "t3-close"],
+      });
+      // Check the actual spawn options in the generated launcher, even on non-Windows CI.
+      const checkSpawn = `import assert from "node:assert/strict";
+import childProcess from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
+const spawn = childProcess.spawn;
+childProcess.spawn = (command, args, options) => {
+  assert.equal(options.windowsHide, true);
+  assert.deepEqual(options.stdio, ["ignore", "pipe", "pipe"]);
+  return spawn(command, args, options);
+};
+syncBuiltinESMExports();`;
+      yield* Effect.promise(() =>
+        expect(
+          exec(
+            process.execPath,
+            [
+              "--import",
+              `data:text/javascript,${encodeURIComponent(checkSpawn)}`,
+              path.join(path.dirname(cmd), "agent-device-launcher.mjs"),
+              "close",
+            ],
+            { windowsHide: true },
+          ),
+        ).rejects.toMatchObject({ code: 23, stdout: "close\n", stderr: "SESSION_NOT_FOUND\n" }),
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provideService(HostProcess.Platform, "win32"),
+      Effect.provideService(HostProcess.IsExecutable, false),
+      Effect.provideService(HostProcess.ExecutablePath, process.execPath),
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+    ),
+  );
+
   it("tells a released session from a close that failed or timed out", () => {
     const result = (code: number | null, stderr = "", timedOut = false) => ({
       stdout: "",
