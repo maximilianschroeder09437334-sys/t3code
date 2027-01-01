@@ -138,11 +138,7 @@ describe("parseAppLink", () => {
     });
   });
 
-  it("parses settings routes including diagnostics, scheduled-tasks/new, and direct language", () => {
-    expect(parseAppLink("t3nitro://settings/language")).toEqual({
-      kind: "settings",
-      screen: { name: "Language" },
-    });
+  it("parses settings routes including diagnostics, and scheduled-tasks/new", () => {
     expect(parseAppLink("https://app.t3.codes/settings/diagnostics")).toEqual({
       kind: "settings",
       screen: { name: "Diagnostics" },

@@ -1,12 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/locales";
 import type { SidebarProjectGroupingMode } from "@t3tools/contracts/settings";
 import { msg, type Msg } from "gt-i18n";
 import { Platform } from "nitro-ui-core";
-import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 
-import { SUPPORTED_LOCALES, useMessages } from "../../i18n/messages.ts";
-import type { SettingsRoutes } from "../../routes.ts";
+import { useMessages } from "../../i18n/messages.ts";
 import {
   preferencesAtom,
   preferencesLoadedAtom,
@@ -102,23 +99,9 @@ const GROUPING_OPTIONS: ReadonlyArray<{
 
 export function GeneralScreen() {
   const m = useMessages();
-  const navigation = useNavigation<StackNavigationProp<SettingsRoutes>>();
   const preferences = useAtomValue(preferencesAtom);
   return (
     <SettingsPage>
-      <GroupedSection>
-        <GroupedRow
-          icon="globe"
-          title={m(msg("Language"))}
-          detail={
-            SUPPORTED_LOCALES.includes(preferences.language)
-              ? nativeLanguageName(preferences.language)
-              : m(msg("System default"))
-          }
-          chevron
-          onPress={() => navigation.navigate("Language")}
-        />
-      </GroupedSection>
       <GroupedSection
         title={m(msg("Project grouping"))}
         footer={m(msg("Used by Settings → Projects."))}
@@ -156,30 +139,6 @@ export function GeneralScreen() {
             void savePreferences({ useLastProjectForNewThreads })
           }
         />
-      </GroupedSection>
-    </SettingsPage>
-  );
-}
-
-/** apps/mobile's language picker; "System default" follows the device's language order. */
-export function LanguageScreen() {
-  const m = useMessages();
-  const preferences = useAtomValue(preferencesAtom);
-  const options = [
-    { language: SYSTEM_LANGUAGE, label: m(msg("System default")) },
-    ...SUPPORTED_LOCALES.map((locale) => ({ language: locale, label: nativeLanguageName(locale) })),
-  ];
-  return (
-    <SettingsPage>
-      <GroupedSection>
-        {options.map((option) => (
-          <ChoiceRow
-            key={option.language}
-            title={option.label}
-            selected={preferences.language === option.language}
-            onPress={() => void savePreferences({ language: option.language })}
-          />
-        ))}
       </GroupedSection>
     </SettingsPage>
   );

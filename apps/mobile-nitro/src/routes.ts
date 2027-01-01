@@ -336,7 +336,6 @@ export type SettingsRoutes = {
   AddEnvironment: { readonly pairingUrl?: string; readonly mode?: "direct" } | undefined;
   Notifications: undefined;
   General: undefined;
-  Language: undefined;
   Appearance: undefined;
   ThreadRows: undefined;
   NavigationTabs: undefined;

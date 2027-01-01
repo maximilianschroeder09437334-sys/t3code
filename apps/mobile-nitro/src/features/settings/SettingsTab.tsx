@@ -42,7 +42,7 @@ import { McpServerScreen, McpServerVariableScreen } from "./McpServerScreen.tsx"
 import { NavigationTabsScreen } from "./NavigationTabsScreen.tsx";
 import { NotificationsScreen } from "./NotificationsScreen.tsx";
 import { PairingLinkScreen } from "./PairingLinkScreen.tsx";
-import { ChatScreen, GeneralScreen, KeyboardScreen, LanguageScreen } from "./PreferencePages.tsx";
+import { ChatScreen, GeneralScreen, KeyboardScreen } from "./PreferencePages.tsx";
 import { ProjectScreen, ProjectsScreen } from "./ProjectsScreen.tsx";
 import {
   AddProviderScreen,
@@ -100,7 +100,6 @@ function standardSettings<P extends object>(Component: ComponentType<P>): Compon
 const StandardEnvironmentScreen = standardSettings(EnvironmentScreen);
 const StandardNotificationsScreen = standardSettings(NotificationsScreen);
 const StandardGeneralScreen = standardSettings(GeneralScreen);
-const StandardLanguageScreen = standardSettings(LanguageScreen);
 const StandardAppearanceScreen = standardSettings(AppearanceScreen);
 const StandardThreadRowsScreen = standardSettings(ThreadRowsScreen);
 const StandardNavigationTabsScreen = standardSettings(NavigationTabsScreen);
@@ -186,11 +185,6 @@ export function SettingsTab() {
         component={StandardGeneralScreen}
         getId={() => "General"}
         options={{ title: m(msg("General")) }}
-      />
-      <SettingsStack.Screen
-        name="Language"
-        component={StandardLanguageScreen}
-        options={{ title: m(msg("Language")) }}
       />
       <SettingsStack.Screen
         name="Appearance"

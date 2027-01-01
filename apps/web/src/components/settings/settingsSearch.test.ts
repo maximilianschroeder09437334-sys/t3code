@@ -93,9 +93,7 @@ describe("searchSettings", () => {
     expect(ids("confirmations")).toEqual(
       expect.arrayContaining(["unpin-confirmation", "terminal-close-confirmation"]),
     );
-    expect(ids("display")).toEqual(
-      expect.arrayContaining(["effort-display", "language", "time-format"]),
-    );
+    expect(ids("display")).toEqual(expect.arrayContaining(["effort-display", "time-format"]));
     expect(ids("updates")).toEqual(
       expect.arrayContaining(["provider-update-checks", "continue-threads-after-server-update"]),
     );

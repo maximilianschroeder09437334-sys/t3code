@@ -167,7 +167,6 @@ const SETTINGS_PAGES: Readonly<Record<string, SettingsLinkScreen>> = {
   "thread-rows": { name: "ThreadRows" },
   navigation: { name: "NavigationTabs" },
   "navigation-tabs": { name: "NavigationTabs" },
-  language: { name: "Language" },
   "project-grouping": { name: "General" },
   organization: { name: "General" },
   "follow-ups": { name: "Chat" },
