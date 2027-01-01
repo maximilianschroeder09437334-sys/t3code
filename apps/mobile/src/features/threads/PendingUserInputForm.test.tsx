@@ -286,6 +286,7 @@ it("keeps focused typing until sync accepts a newer shared note on blur", async 
     writeLocal: (_, answer) =>
       setUserInputDraftCustomAnswer(requestKey, questions[0]!, answer.customAnswer ?? ""),
     push: async () => {},
+    save: async () => ({}),
     clear: async () => {},
     schedule: (run) => {
       timers.add(run);

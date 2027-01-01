@@ -232,6 +232,7 @@ function shareAnswers() {
     writeLocal: (target, answer) =>
       answerStore.write({ ...answerStore.drafts, [target.questionId]: answer }),
     push: async (_target, answer) => void pushed.push(answer),
+    save: async () => ({}),
     clear: async () => {},
     schedule: (run) => {
       timers.add(run);
