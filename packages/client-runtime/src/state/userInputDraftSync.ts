@@ -169,16 +169,45 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
   /** Saved edits from an earlier app run that the environment was not asked about yet. */
   const toOffer = new Set<string>();
 
+  /** What this session last read or wrote, per storage key and then per `rootFieldKey`. */
+  const inStorage = new Map<string, ReadonlyMap<string, string>>();
+
+  function readStored(key: string): ReadonlyArray<typeof StoredEdit.Type> {
+    try {
+      const edits: unknown = JSON.parse(ports.storage?.().getItem(key) ?? "[]");
+      return Array.isArray(edits) ? edits.filter((edit) => isStoredEdit(edit)) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** Another window of the app can use the same storage, so only this session's changes go in. */
   function store(key: string, edits: ReadonlyMap<string, PendingWrite>) {
     if (!ports.storage) return;
+    const known = inStorage.get(key);
+    const mine = new Map(
+      [...edits].map(([field, { cancel: _, ...edit }]) => [field, JSON.stringify(edit)]),
+    );
+    const merged = new Map<string, string>();
+    const editedAt = new Map<string, number>();
+    for (const edit of readStored(key)) {
+      merged.set(rootFieldKey(edit.target), JSON.stringify(edit));
+      editedAt.set(rootFieldKey(edit.target), edit.editedAt);
+    }
+    for (const [field, text] of known ?? [])
+      if (!mine.has(field) && merged.get(field) === text) merged.delete(field);
+    for (const [field, text] of mine) {
+      if (known?.get(field) === text) continue;
+      const newerThere =
+        merged.get(field) !== known?.get(field) &&
+        (editedAt.get(field) ?? 0) > (edits.get(field)?.editedAt ?? 0);
+      if (!newerThere) merged.set(field, text);
+    }
     try {
       const storage = ports.storage();
-      if (edits.size === 0) storage.removeItem(key);
-      else
-        storage.setItem(
-          key,
-          JSON.stringify([...edits.values()].map(({ cancel: _, ...edit }) => edit)),
-        );
+      if (merged.size === 0) storage.removeItem(key);
+      else storage.setItem(key, `[${[...merged.values()].join(",")}]`);
+      inStorage.set(key, mine);
     } catch {
       // Storage can be blocked or full. In-memory sync still works.
     }
@@ -204,17 +233,16 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
     persist();
   }
 
-  function readStored(key: string): ReadonlyArray<typeof StoredEdit.Type> {
-    try {
-      const edits: unknown = JSON.parse(ports.storage?.().getItem(key) ?? "[]");
-      return Array.isArray(edits) ? edits.filter((edit) => isStoredEdit(edit)) : [];
-    } catch {
-      return [];
-    }
-  }
-
   function restore() {
-    for (const edit of readStored(STORAGE_KEY)) {
+    const remember = (key: string) => {
+      const edits = readStored(key);
+      inStorage.set(
+        key,
+        new Map(edits.map((edit) => [rootFieldKey(edit.target), JSON.stringify(edit)])),
+      );
+      return edits;
+    };
+    for (const edit of remember(STORAGE_KEY)) {
       const write = { ...edit, cancel: null };
       restored.add(write.answer);
       const key = rootFieldKey(write.target);
@@ -224,7 +252,7 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
       ports.writeLocal(write.target, shareableAnswer(write.answer));
     }
     // Not shown: the survey may have closed, or another device may have answered since.
-    for (const edit of readStored(SAVED_STORAGE_KEY)) {
+    for (const edit of remember(SAVED_STORAGE_KEY)) {
       const key = rootFieldKey(edit.target);
       saved.set(key, { ...edit, cancel: null });
       toOffer.add(key);

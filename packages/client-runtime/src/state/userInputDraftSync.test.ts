@@ -800,4 +800,22 @@ describe("an environment that orders edits by when they were typed", () => {
     expect(replaced.next.local.get("note")).toEqual(rival);
     expect(replaced.storage.size).toBe(0);
   });
+
+  it("keeps what two windows of the app typed, each in the other's storage", async () => {
+    const storage = new Map<string, string>();
+    const [one, two] = [setupOrdered(storage), setupOrdered(storage)];
+    const other = { ...target, threadId: ThreadId.make("thread-2") };
+    one.type(typed);
+    two.sync.localEdit(other, rival, "note");
+    one.type({ customAnswer: "typed here, longer" });
+    const stored = () =>
+      (JSON.parse(storage.get("t3:pending-survey-edits:v1") ?? "[]") as Array<Saved>).map(
+        ({ answer }) => answer.customAnswer,
+      );
+    expect(stored()).toEqual(["typed here, longer", "typed on the PC"]);
+
+    one.advance(USER_INPUT_NOTE_DEBOUNCE_MS);
+    await one.saved[0]!.reply({});
+    expect(stored()).toEqual(["typed on the PC"]);
+  });
 });
