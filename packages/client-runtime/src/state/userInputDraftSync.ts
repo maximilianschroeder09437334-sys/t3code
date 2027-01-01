@@ -86,6 +86,7 @@ interface AwaitedEcho {
 }
 
 const STORAGE_KEY = "t3:pending-survey-edits:v1";
+// Without the wire limits: a note too long to share must still survive a reload.
 const StoredEdit = Schema.Struct({
   target: Schema.Struct({
     environmentId: EnvironmentId,
@@ -93,11 +94,16 @@ const StoredEdit = Schema.Struct({
     requestId: Schema.String,
     questionId: Schema.String,
   }),
-  answer: UserInputDraftAnswer,
+  answer: Schema.Struct({
+    selectedOptionValues: Schema.optionalKey(Schema.Array(Schema.String)),
+    customAnswer: Schema.optionalKey(Schema.String),
+  }),
   editedAt: Schema.Finite,
   baseline: Schema.optionalKey(Schema.String),
 });
 const isStoredEdit = Schema.is(StoredEdit);
+/** False for an answer over the wire limits. It stays on this device until it is shortened. */
+const isShareable = Schema.is(UserInputDraftAnswer);
 
 type PendingWrite = typeof StoredEdit.Type & {
   cancel: (() => void) | null;
@@ -210,9 +216,12 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
   function resend(write: PendingWrite): void {
     const { environmentId } = write.target;
     if (!enabled.has(environmentId)) return;
+    const shared = sharedAnswer(write.target);
+    // This device has the only copy of text it cannot share, so a newer answer does not replace
+    // it. Text that yields to the shared answer still does.
+    if (!isShareable(write.answer) && !(shared && write.editedAt === RESTORED_NOTE_TIME)) return;
     unsent.delete(rootFieldKey(write.target));
     const fromDisk = restored.has(write.answer);
-    const shared = sharedAnswer(write.target);
     if (shared && write.editedAt === RESTORED_NOTE_TIME) {
       // Going back can focus the field again. Focus protects typing, not restored text.
       forget(write);
@@ -373,7 +382,7 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
       };
       pending.set(rootFieldKey(target), write);
       persist();
-      if (!enabled.has(target.environmentId)) {
+      if (!enabled.has(target.environmentId) || !isShareable(write.answer)) {
         writes.delete(key);
         unsent.set(rootFieldKey(target), write);
         return;
