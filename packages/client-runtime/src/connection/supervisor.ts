@@ -105,6 +105,9 @@ const REMOTE_SILENT_SOCKET_MAX_NANOS = Duration.toNanosUnsafe("2500 millis");
 const BACKOFF_RESET_AFTER_MS = 30_000;
 // Long enough for a message sent right before leaving the app, or once its upload is done.
 const CONNECTS_AFTER_USE_MS = 30_000;
+// An open phone app tries this soon although the device reports offline. The report can stay
+// wrong, above all behind a VPN that is still starting, and no "online" may follow.
+const OFFLINE_RETRY_DELAY_MS = 1_000;
 const BETTER_ROUTE_CHECK_INTERVAL_MS = 60_000;
 // Each check of a dead route can wait out the full probe timeout, so a route
 // that keeps failing is checked half as often each time, until the network
@@ -412,30 +415,47 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   };
   const intent = yield* Ref.make(initialIntent);
   const signals = yield* Queue.unbounded<SupervisorSignal>();
+  const state = yield* SubscriptionRef.make<SupervisorConnectionState>(
+    !initialIntent.desired
+      ? availableState(initialIntent, 0)
+      : initialIntent.network === "offline"
+        ? offlineState(initialIntent, 0, 0, null)
+        : connectingState(initialIntent, 0, 1, null),
+  );
   // Set while a phone app is closed and no work in it needs this environment.
   let unusedSinceMs: number | null = null;
   let backgroundWorkChanged = false;
   const { appState } = wakeups;
+  let appClosed = appState?.current() === "background";
+  // Web and desktop have no app state, and there an offline report keeps its say.
+  const isPhoneAppOpen = () => appState !== undefined && !appClosed;
+  // Set while the loop waits without a timer for a signal that opening the app must give.
+  let waitsForOpening = false;
+  const appOpenings = yield* Queue.unbounded<SupervisorConnectionState>();
   if (appState !== undefined) {
     const clock = yield* Clock.Clock;
-    let closed = appState.current() === "background";
     const track = () => {
-      const unused = closed && !isUsedInBackground(target.environmentId);
+      const unused = appClosed && !isUsedInBackground(target.environmentId);
       unusedSinceMs = unused ? (unusedSinceMs ?? clock.currentTimeMillisUnsafe()) : null;
     };
     yield* Effect.acquireRelease(
       Effect.sync(() => {
         track();
         const stopAppState = appState.onChange((current) => {
-          closed = current === "background";
+          const wasClosed = appClosed;
+          appClosed = current === "background";
           track();
+          if (!wasClosed || appClosed) return;
+          Queue.offerUnsafe(appOpenings, SubscriptionRef.getUnsafe(state));
+          // The platform's wakeup normally follows, but nothing else would end the wait.
+          if (waitsForOpening) Queue.offerUnsafe(signals, { _tag: "ConnectRequested" });
         });
         const stopUse = onBackgroundUseChange(() => {
           const wasUnused = unusedSinceMs !== null;
           track();
           // Work that begins in a closed app connects at once, and so does work that ends, since
           // a retry delay from before could last longer than the time that is left to connect.
-          if (closed && wasUnused !== (unusedSinceMs !== null)) {
+          if (appClosed && wasUnused !== (unusedSinceMs !== null)) {
             backgroundWorkChanged = true;
             Queue.offerUnsafe(signals, { _tag: "ConnectRequested" });
           }
@@ -452,13 +472,6 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   const foregroundFastRetry = yield* Ref.make(false);
   const resumeShortAttempts = yield* Ref.make(0);
   const probeUnanswered = yield* Ref.make(false);
-  const state = yield* SubscriptionRef.make<SupervisorConnectionState>(
-    !initialIntent.desired
-      ? availableState(initialIntent, 0)
-      : initialIntent.network === "offline"
-        ? offlineState(initialIntent, 0, 0, null)
-        : connectingState(initialIntent, 0, 1, null),
-  );
   const session = yield* SubscriptionRef.make<Option.Option<RpcSession.RpcSession>>(Option.none());
   const openingSession = yield* SubscriptionRef.make<Option.Option<RpcSession.RpcSession>>(
     Option.none(),
@@ -1873,8 +1886,11 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       pendingRetry = Option.none();
     };
     let replacing = false;
+    // An open phone app goes on trying through an offline report until it is closed.
+    let triesOffline = false;
 
     for (;;) {
+      waitsForOpening = false;
       const retryRequested = yield* Ref.getAndSet(resetRetryState, false);
       if (retryRequested) {
         resetRetryLadder();
@@ -1891,14 +1907,21 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       }
       // The platform's offline report can stay wrong after the network is back,
       // so an explicit retry still tries instead of waiting for it to change.
-      const ignoreOffline = replacing || retryRequested;
+      const ignoreOffline: boolean =
+        replacing || retryRequested || (triesOffline && currentIntent.network === "offline");
+      triesOffline = false;
       if (currentIntent.network === "offline" && !ignoreOffline) {
+        waitsForOpening = true;
         yield* clearLease;
         yield* setState(offlineState(currentIntent, generation, failureCount + 1, latestFailure));
-        const applicationActivated = yield* waitForSignal;
+        // A closed app gets no timer, which would only cost battery.
+        const applicationActivated = yield* isPhoneAppOpen()
+          ? waitForRetrySignal(OFFLINE_RETRY_DELAY_MS)
+          : waitForSignal;
         if (applicationActivated) {
           resetRetryLadder();
         }
+        triesOffline = isPhoneAppOpen();
         continue;
       }
 
@@ -1911,6 +1934,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         unusedSinceMs !== null &&
         (yield* Clock.currentTimeMillis) - unusedSinceMs >= CONNECTS_AFTER_USE_MS
       ) {
+        waitsForOpening = true;
         // Only the attempt that would follow now may ignore an offline report.
         replacing = false;
         if (currentIntent.network === "offline") continue;
@@ -2009,7 +2033,9 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       const awaitingApproval =
         error.reason === "approval-pending" && approvalWaits <= APPROVAL_PENDING_FAST_RETRIES;
       if (!awaitingApproval) backoffFailures += 1;
-      const fastRetry = yield* Ref.get(foregroundFastRetry);
+      // Without a wakeup nothing else marks the app as open.
+      const keepsTryingOffline: boolean = ignoreOffline && isPhoneAppOpen();
+      const fastRetry = keepsTryingOffline || (yield* Ref.get(foregroundFastRetry));
       // Use the first jittered delay once without resetting the ladder. Even a wake during
       // every failed attempt must leave a full backoff between accelerated retries.
       retryAfterWake =
@@ -2053,6 +2079,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       if (applicationActivated) {
         resetRetryLadder();
       }
+      triesOffline = keepsTryingOffline && isPhoneAppOpen();
     }
   });
 
@@ -2157,6 +2184,24 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   yield* keepRunning(
     "http-origin-checker",
     Queue.take(httpOriginChecks).pipe(Effect.flatMap(checkHttpOriginForLease), Effect.forever),
+  );
+  // Tells apart why an opened phone app is not connected yet: a wait shows no error.
+  yield* keepRunning(
+    "app-opening-log",
+    Queue.take(appOpenings).pipe(
+      Effect.flatMap((found) =>
+        Effect.logInfo(`The app was opened; its connection was ${found.phase}.`).pipe(
+          Effect.annotateLogs({
+            "environment.id": target.environmentId,
+            "connection.phase": found.phase,
+            "connection.stage": found.stage,
+            "connection.network": found.network,
+            "connection.attempt": found.attempt,
+          }),
+        ),
+      ),
+      Effect.forever,
+    ),
   );
   // A restarted loop has forgotten its retry ladder, so it waits out the
   // ladder's ceiling unless a signal cuts the wait short.

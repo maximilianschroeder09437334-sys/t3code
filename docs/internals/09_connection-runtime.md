@@ -26,6 +26,9 @@ consume the runtime. Keeping retry and session ownership here prevents competing
   only costs battery and data. A move to a better route still goes through. Work that goes on in
   the background and needs an environment, such as an unsent message or reading aloud, names it
   with [`setBackgroundUse`](../../packages/client-runtime/src/connection/backgroundUse.ts).
+- An open phone app keeps trying through an offline report. The report can stay wrong after a
+  resume, above all while a VPN is still starting, and no online report may follow. Web,
+  desktop, and a closed phone app wait for a signal instead.
 - React Native stops JS timers on Android while the app is in the background, and iOS runs them
   only until it suspends the app, which without background audio is after a short grace. Pings,
   debounces, and periodic checks go quiet there, so anything that must reach a host as the app

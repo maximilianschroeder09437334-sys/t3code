@@ -13,7 +13,12 @@ import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import { BearerConnectionProfile, type ConnectionCatalogEntry } from "./catalog.ts";
 import * as Connectivity from "./connectivity.ts";
 import * as ConnectionDriver from "./driver.ts";
-import { BearerConnectionTarget, RelayConnectionTarget } from "./model.ts";
+import {
+  BearerConnectionTarget,
+  ConnectionTransientError,
+  type NetworkStatus,
+  RelayConnectionTarget,
+} from "./model.ts";
 import { connectionRouteId } from "./routes.ts";
 import * as EnvironmentSupervisor from "./supervisor.ts";
 import * as ConnectionWakeups from "./wakeups.ts";
@@ -127,5 +132,205 @@ it.effect("a resume does not adopt a route withdrawn while its replacement conne
 
     const active = Option.getOrThrow(yield* SubscriptionRef.get(supervisor.prepared));
     expect(connectionRouteId(active.target)).toBe(connectionRouteId(RELAY));
+  }),
+);
+
+// A phone client, or a web client without `app`, whose host can refuse connects.
+const makeOfflineClient = Effect.fnUntraced(function* (options: {
+  readonly app: "active" | "background" | undefined;
+  readonly network: NetworkStatus;
+  readonly refusedDials?: number;
+}) {
+  const wakeups = yield* Queue.unbounded<ConnectionWakeups.ConnectionWakeup>();
+  const networks = yield* Queue.unbounded<NetworkStatus>();
+  const lost = yield* Deferred.make<never, ConnectionTransientError>();
+  const listeners = new Set<(state: string) => void>();
+  let app: string | undefined = options.app;
+  const client = {
+    dials: 0,
+    wake: (reason: ConnectionWakeups.ConnectionWakeup) => Queue.offer(wakeups, reason),
+    reportNetwork: (network: NetworkStatus) => Queue.offer(networks, network),
+    /** Ends the first session, as the system does to a closed app's socket. */
+    loseSession: Deferred.fail(
+      lost,
+      new ConnectionTransientError({ reason: "transport", detail: "The socket closed." }),
+    ),
+    setApp: (next: "active" | "background") =>
+      Effect.sync(() => {
+        app = next;
+        for (const listener of listeners) listener(next);
+      }),
+  };
+  const dependencies = Layer.mergeAll(
+    Layer.succeed(
+      Connectivity.Connectivity,
+      Connectivity.Connectivity.of({
+        status: Effect.succeed(options.network),
+        changes: Stream.fromQueue(networks),
+      }),
+    ),
+    Layer.succeed(
+      ConnectionWakeups.ConnectionWakeups,
+      ConnectionWakeups.ConnectionWakeups.of({
+        changes: Stream.fromQueue(wakeups),
+        ...(options.app === undefined
+          ? {}
+          : {
+              appState: {
+                current: () => app,
+                onChange: (listener: (state: string) => void) => {
+                  listeners.add(listener);
+                  return () => void listeners.delete(listener);
+                },
+              },
+            }),
+      }),
+    ),
+    Layer.succeed(
+      ConnectionDriver.ConnectionDriver,
+      ConnectionDriver.ConnectionDriver.of({
+        connect: () =>
+          Effect.gen(function* () {
+            client.dials += 1;
+            const dial = client.dials;
+            if (dial <= (options.refusedDials ?? 0)) {
+              return yield* new ConnectionTransientError({
+                reason: "network",
+                detail: "The network is unreachable.",
+              });
+            }
+            return {
+              prepared: {
+                environmentId,
+                label: "Host",
+                httpBaseUrl: "https://host.example.test",
+                socketUrl: "wss://host.example.test/ws",
+                httpAuthorization: null,
+                target: RELAY,
+              },
+              session: {
+                client: {} as WsRpcProtocolClient,
+                initialConfig: Effect.never,
+                subscribeServerConfig: () => Stream.never,
+                ready: Effect.void,
+                probe: Effect.void,
+                inboundFrames: Effect.succeed(0),
+                awaitingReply: Effect.succeed(false),
+                closed: dial === 1 ? Deferred.await(lost) : Effect.never,
+              },
+              refusedRouteIds: [],
+            };
+          }),
+        preflight: () => Effect.succeed("silent"),
+        checkHost: () => Effect.succeed("unchecked"),
+      }),
+    ),
+  );
+  const supervisor = yield* EnvironmentSupervisor.make(RELAY_ENTRY, {
+    initiallyDesired: true,
+  }).pipe(Effect.provide(dependencies));
+  const phase = SubscriptionRef.get(supervisor.state).pipe(Effect.map((state) => state.phase));
+  yield* TestClock.adjust("1 millis");
+  return Object.assign(client, { phase });
+});
+
+it.effect("a closed phone app waits out an offline report without a timer", () =>
+  Effect.gen(function* () {
+    const client = yield* makeOfflineClient({ app: "background", network: "offline" });
+    yield* TestClock.adjust("10 minutes");
+    expect(client.dials).toBe(0);
+    expect(yield* client.phase).toBe("offline");
+  }),
+);
+
+it.effect("opening the phone app connects at once although it still reports offline", () =>
+  Effect.gen(function* () {
+    const client = yield* makeOfflineClient({ app: "background", network: "offline" });
+    yield* client.setApp("active");
+    yield* client.wake("application-active-long");
+    yield* TestClock.adjust("1 millis");
+    expect(yield* client.phase).toBe("connected");
+  }),
+);
+
+it.effect("opening the phone app ends an offline wait even if its wakeup gets lost", () =>
+  Effect.gen(function* () {
+    const client = yield* makeOfflineClient({ app: "background", network: "offline" });
+    yield* client.setApp("active");
+    yield* TestClock.adjust("1 millis");
+    expect(yield* client.phase).toBe("connected");
+  }),
+);
+
+it.effect("an open phone app keeps trying while the offline report stays", () =>
+  Effect.gen(function* () {
+    const client = yield* makeOfflineClient({
+      app: "background",
+      network: "offline",
+      refusedDials: 3,
+    });
+    yield* client.setApp("active");
+    yield* TestClock.adjust("1 millis");
+    expect(client.dials).toBe(1);
+    // The quick delays of an opened app: at most 0.5, 1, and 2 seconds.
+    yield* TestClock.adjust("4 seconds");
+    expect(client.dials).toBe(4);
+    expect(yield* client.phase).toBe("connected");
+  }),
+);
+
+it.effect("an offline report while the phone app is open delays the next try by a second", () =>
+  Effect.gen(function* () {
+    const client = yield* makeOfflineClient({ app: "active", network: "offline" });
+    yield* TestClock.adjust("900 millis");
+    expect(client.dials).toBe(0);
+    yield* TestClock.adjust("200 millis");
+    expect(yield* client.phase).toBe("connected");
+  }),
+);
+
+it.effect("closing the phone app ends its tries against an offline report", () =>
+  Effect.gen(function* () {
+    const client = yield* makeOfflineClient({
+      app: "active",
+      network: "offline",
+      refusedDials: Number.POSITIVE_INFINITY,
+    });
+    yield* TestClock.adjust("10 seconds");
+    yield* client.setApp("background");
+    yield* TestClock.adjust("20 seconds");
+    const dials = client.dials;
+    expect(dials).toBeGreaterThan(1);
+    yield* TestClock.adjust("10 minutes");
+    expect(client.dials).toBe(dials);
+    expect(yield* client.phase).toBe("offline");
+  }),
+);
+
+it.effect("web and desktop still wait for the network to come back", () =>
+  Effect.gen(function* () {
+    const client = yield* makeOfflineClient({ app: undefined, network: "offline" });
+    yield* client.wake("application-active");
+    yield* TestClock.adjust("10 minutes");
+    expect(client.dials).toBe(0);
+    yield* client.reportNetwork("online");
+    yield* TestClock.adjust("1 millis");
+    expect(yield* client.phase).toBe("connected");
+  }),
+);
+
+it.effect("opening a phone app that rested connects even if its wakeup gets lost", () =>
+  Effect.gen(function* () {
+    const client = yield* makeOfflineClient({ app: "active", network: "online" });
+    expect(yield* client.phase).toBe("connected");
+    yield* client.setApp("background");
+    yield* TestClock.adjust("31 seconds");
+    yield* client.loseSession;
+    yield* TestClock.adjust("5 minutes");
+    expect(client.dials).toBe(1);
+    yield* client.setApp("active");
+    yield* TestClock.adjust("1 millis");
+    expect(client.dials).toBe(2);
+    expect(yield* client.phase).toBe("connected");
   }),
 );
