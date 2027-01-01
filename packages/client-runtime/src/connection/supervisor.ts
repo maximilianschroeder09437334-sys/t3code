@@ -113,6 +113,8 @@ const OFFLINE_RETRY_DELAY_MS = 1_000;
 // down, so tries get rarer to spare the battery.
 const PHONE_FAST_RETRY_MAX_DELAY_MS = 1_000;
 const PHONE_FAST_RETRIES = 15;
+// Under an offline report a server that answers with an error gets the usual quick tries this often.
+const OFFLINE_FAST_RETRIES = 8;
 const OFFLINE_RETRY_MAX_DELAY_MS = 30_000;
 // How long an opened phone app waits for the platform's wakeup before it connects without it.
 const LOST_WAKEUP_AFTER_MS = 250;
@@ -2074,10 +2076,15 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       const gotNoAnswer =
         error.httpStatus === undefined &&
         (error.reason === "network" || error.reason === "transport" || error.reason === "timeout");
+      const unansweredWhileOpen = gotNoAnswer && isPhoneAppOpen();
+      // A freshly started phone app gets no wakeup, so without an answer it counts as opened too.
+      const keepsForegroundPace = keepsTryingOffline
+        ? backoffFailures <= OFFLINE_FAST_RETRIES
+        : unansweredWhileOpen || (yield* Ref.get(foregroundFastRetry));
       const pace: RetryPace =
-        gotNoAnswer && isPhoneAppOpen() && backoffFailures <= PHONE_FAST_RETRIES
+        unansweredWhileOpen && backoffFailures <= PHONE_FAST_RETRIES
           ? "phone-open"
-          : !keepsTryingOffline && (yield* Ref.get(foregroundFastRetry))
+          : keepsForegroundPace
             ? "foreground"
             : "background";
       // Use the first jittered delay once without resetting the ladder. Even a wake during
