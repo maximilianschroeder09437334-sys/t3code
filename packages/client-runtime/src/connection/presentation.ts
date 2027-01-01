@@ -72,8 +72,12 @@ export function presentConnectionState(
     };
   }
   // An open phone app keeps trying through an offline report. Showing each try would swap a
-  // steady "Offline" for an endless "Reconnecting" in airplane mode.
-  if (state.network === "offline" && (state.phase === "connecting" || state.phase === "backoff")) {
+  // steady "Offline" for an endless "Reconnecting" in airplane mode. A first try, or one the
+  // user asked for, has no failure yet and shows.
+  if (
+    state.network === "offline" &&
+    (state.phase === "backoff" || (state.phase === "connecting" && state.lastFailure !== null))
+  ) {
     return { phase: "offline", error: null, traceId: null };
   }
   switch (state.phase) {

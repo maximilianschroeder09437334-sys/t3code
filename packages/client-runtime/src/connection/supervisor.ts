@@ -1621,8 +1621,15 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     pendingRetry: Option.Option<PendingRetryTrace>,
     ignoreOffline: boolean,
   ) {
+    const spendShortAttempt = Ref.getAndUpdate(resumeShortAttempts, (left) =>
+      Math.max(0, left - 1),
+    );
+    // On a phone an attempt that fails at once, as behind a VPN that is still starting, costs no
+    // time, so only one that timed out is spent there.
     const setupTimeout =
-      (yield* Ref.get(resumeShortAttempts)) > 0 ? resumeEstablishmentTimeout : establishmentTimeout;
+      (yield* appState === undefined ? spendShortAttempt : Ref.get(resumeShortAttempts)) > 0
+        ? resumeEstablishmentTimeout
+        : establishmentTimeout;
     const ledWithLastRoute = Option.isSome(yield* Ref.get(lastRouteId));
     const pending = replacement;
     const seamless = replacementReady;
@@ -1707,8 +1714,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       } satisfies AttemptOutcome;
     }
     if (establishment._tag === "TimedOut") {
-      // An attempt that fails at once, as behind a VPN that is still starting, costs no time.
-      yield* Ref.update(resumeShortAttempts, (left) => Math.max(0, left - 1));
+      if (appState !== undefined) yield* spendShortAttempt;
       return {
         _tag: "Failure",
         established: false,

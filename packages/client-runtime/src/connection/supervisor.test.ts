@@ -19,6 +19,7 @@ import {
   type NetworkStatus,
   RelayConnectionTarget,
 } from "./model.ts";
+import { presentConnectionState } from "./presentation.ts";
 import { connectionRouteId } from "./routes.ts";
 import * as EnvironmentSupervisor from "./supervisor.ts";
 import * as ConnectionWakeups from "./wakeups.ts";
@@ -191,9 +192,10 @@ const makeOfflineClient = Effect.fnUntraced(function* (options: {
     Layer.succeed(
       ConnectionDriver.ConnectionDriver,
       ConnectionDriver.ConnectionDriver.of({
-        connect: () =>
+        connect: (_entry, reportProgress) =>
           Effect.gen(function* () {
             client.dials += 1;
+            yield* reportProgress({ stage: "preparing" });
             const dial = client.dials;
             const millis = options.dialMillis?.(dial) ?? 0;
             if (millis > 0) yield* Effect.sleep(millis);
@@ -235,8 +237,60 @@ const makeOfflineClient = Effect.fnUntraced(function* (options: {
   }).pipe(Effect.provide(dependencies));
   const phase = SubscriptionRef.get(supervisor.state).pipe(Effect.map((state) => state.phase));
   yield* TestClock.adjust("1 millis");
-  return Object.assign(client, { phase });
+  const shown = SubscriptionRef.get(supervisor.state).pipe(
+    Effect.map((state) => presentConnectionState(state).phase),
+  );
+  return Object.assign(client, { phase, shown, retryNow: supervisor.retryNow });
 });
+
+it.effect.each([
+  { client: "a phone", app: "active", limit: 5_000 },
+  { client: "a desktop", app: undefined, limit: 15_000 },
+] as const)("after a long pause $client gives a hanging try $limit ms", ({ app, limit }) =>
+  Effect.gen(function* () {
+    const host = yield* makeOfflineClient({
+      app,
+      network: "online",
+      refusedDials: 4,
+      dialMillis: (dial) => (dial === 5 ? 60_000 : 0),
+    });
+    // Three refused tries follow, which use up the short ones only on a desktop.
+    yield* host.wake("application-active-long");
+    for (let waited = 0; host.dials < 5 && waited < 10_000; waited += 10) {
+      yield* TestClock.adjust("10 millis");
+    }
+    expect(host.dials).toBe(5);
+    let hung = 0;
+    while ((yield* host.phase) === "connecting" && hung < 60_000) {
+      yield* TestClock.adjust("10 millis");
+      hung += 10;
+    }
+    expect(hung).toBeGreaterThan(limit - 20);
+    expect(hung).toBeLessThanOrEqual(limit);
+  }),
+);
+
+it.effect("under an offline report only a try the user asked for shows", () =>
+  Effect.gen(function* () {
+    const client = yield* makeOfflineClient({
+      app: "active",
+      network: "offline",
+      refusedDials: Number.POSITIVE_INFINITY,
+      dialMillis: () => 400,
+    });
+    yield* TestClock.adjust("1500 millis");
+    for (let waited = 0; (yield* client.phase) !== "connecting" && waited < 5_000; waited += 10) {
+      yield* TestClock.adjust("10 millis");
+    }
+    expect(yield* client.phase).toBe("connecting");
+    expect(yield* client.shown).toBe("offline");
+    yield* TestClock.adjust("400 millis");
+    expect(yield* client.phase).toBe("backoff");
+    yield* client.retryNow;
+    yield* TestClock.adjust("1 millis");
+    expect(yield* client.shown).toBe("connecting");
+  }),
+);
 
 it.effect("a closed phone app waits out an offline report without a timer", () =>
   Effect.gen(function* () {

@@ -95,13 +95,15 @@ describe("connection presentation", () => {
   });
 
   it("distinguishes initial connection, reconnect, and retry errors", () => {
+    const lastFailure = new ConnectionTransientError({ reason: "network", detail: "No route." });
     for (const phase of ["connecting", "backoff"] as const) {
-      expect(presentConnectionState(supervisorState({ phase, network: "offline" }))).toEqual({
-        phase: "offline",
-        error: null,
-        traceId: null,
-      });
+      expect(
+        presentConnectionState(supervisorState({ phase, network: "offline", lastFailure })),
+      ).toEqual({ phase: "offline", error: null, traceId: null });
     }
+    expect(
+      presentConnectionState(supervisorState({ phase: "connecting", network: "offline" })).phase,
+    ).toBe("connecting");
     expect(presentConnectionState(supervisorState({ phase: "connecting", attempt: 1 }))).toEqual({
       phase: "connecting",
       error: null,
