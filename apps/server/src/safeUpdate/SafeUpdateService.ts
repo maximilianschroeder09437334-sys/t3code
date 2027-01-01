@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- synchronous Node builtin outside an Effect context
 import * as NodeCrypto from "node:crypto";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { isPullRequestWatchTask } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -150,6 +151,30 @@ const failWith = (reason: string, cause?: unknown) =>
   new Intent.SafeUpdateError(cause === undefined ? { reason } : { reason, cause });
 
 type Shell = OrchestrationV2ThreadShell;
+
+// The journal and issuer see this too. Descriptions can contain commands or prompts.
+function backgroundJobLabel(tasks: Shell["pendingBackgroundTasks"]) {
+  const first = tasks?.[0];
+  if (tasks === undefined || typeof first?.taskId !== "string") return "background jobs";
+  const more = tasks.length > 1 ? ` +${tasks.length - 1}` : "";
+  if (first.kind === "monitor" && isPullRequestWatchTask(first)) {
+    const number = /#([1-9]\d{0,14})$/.exec(first.taskId)?.[1];
+    return number === undefined ? "background jobs" : `PR #${number}${more}`;
+  }
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(first.taskId)) return "background jobs";
+  const id = first.taskId.slice(0, 12);
+  switch (first.kind) {
+    case "command":
+    case "monitor":
+    case "subagent":
+      return `${first.kind} ${id}${more}`;
+    case "background_task":
+      return `background task ${id}${more}`;
+    default:
+      return "background jobs";
+  }
+}
+
 interface Observation {
   readonly shells: ReadonlyMap<ThreadId, Shell>;
   /** Every listed thread was read; quiescence is only judged on a complete read. */
@@ -442,7 +467,10 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
   ): ReadonlyArray<Intent.WaitingThread> =>
     Array.from(observation.shells.values()).flatMap((shell) => {
       const reason = busy(intent, shell);
-      return reason === undefined ? [] : [{ threadId: shell.id, title: shell.title, reason }];
+      if (reason === undefined) return [];
+      const label =
+        reason === "background jobs" ? backgroundJobLabel(shell.pendingBackgroundTasks) : reason;
+      return [{ threadId: shell.id, title: shell.title, reason: label }];
     });
   const listOf = (waiting: ReadonlyArray<Intent.WaitingThread>) =>
     waiting.map((thread) => `${thread.title} (${thread.reason})`).join(", ");
@@ -707,7 +735,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     if (now >= (toMillis(intent.postponedUntil) ?? now))
       return yield* cancel(
         intent,
-        `These threads were still working ${limits.postponeWindowMinutes} min after T3 asked them to pause: ${busyList(intent, observation) || "thread state unreadable"}. Nothing was installed.`,
+        `The ${limits.postponeWindowMinutes} min wait ended. Still in the way: ${busyList(intent, observation) || "thread state unreadable"}. Nothing was installed.`,
         now,
       );
     const blocking = new Set((intent.waiting ?? []).map((thread) => thread.threadId));

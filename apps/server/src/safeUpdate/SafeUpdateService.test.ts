@@ -4,6 +4,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { pullRequestWatchTaskId } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -1427,17 +1428,79 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
       }),
     );
 
-    it.effect("cancels after the postpone window, naming the thread, and holds nothing", () =>
+    it.effect("refreshes the first job without exposing a watch path, command or prompt", () =>
       Effect.gen(function* () {
-        const { h, server, intentId } = yield* postponedFor(jobs);
+        const watch = pullRequestWatchTaskId({
+          host: "github.com",
+          repository: "private/repository",
+          number: 861,
+        });
+        const monitor = { kind: "monitor", taskId: "watch-2", command: "private command" } as const;
+        const { h, server } = yield* postponedFor({
+          pendingBackgroundTasks: [
+            { kind: "monitor", taskId: watch, description: "private prompt" },
+            monitor,
+          ],
+        });
+        const title = `Title ${A}`;
+        expect((yield* h.pending).waiting).toEqual([{ threadId: A, title, reason: "PR #861 +1" }]);
+        expect(told(h)[0]!.text).toContain(`${title} (PR #861 +1)`);
+        expect(told(h)[0]!.text).not.toContain("private");
+
+        h.shells.set(A, shell(A, { pendingBackgroundTasks: [monitor] }));
+        expect(yield* server.service.step).toEqual(Option.some("postponed"));
+        const reason = "monitor watch-2";
+        expect((yield* h.pending).waiting).toEqual([{ threadId: A, title, reason }]);
+        const status = yield* server.service.statusChanges.pipe(Stream.take(1), Stream.runCollect);
+        expect(status[0]?.waitingFor).toEqual([{ title, reason }]);
+        expect(told(h)).toHaveLength(1);
+        expect(yield* server.hold.isHeld).toBe(false);
+      }),
+    );
+
+    it.effect("shortens a job ID only after checking the whole ID", () =>
+      Effect.gen(function* () {
+        const { h, server } = yield* postponedFor({
+          pendingBackgroundTasks: [{ kind: "command", taskId: "abc123def456-more" }],
+        });
+        expect((yield* h.pending).waiting?.[0]?.reason).toBe("command abc123def456");
+        h.shells.set(
+          A,
+          shell(A, {
+            pendingBackgroundTasks: [{ kind: "command", taskId: "abc123def456/private" }],
+          }),
+        );
+        expect(yield* server.service.step).toEqual(Option.some("postponed"));
+        expect((yield* h.pending).waiting?.[0]?.reason).toBe("background jobs");
+      }),
+    );
+
+    it.effect("names a silent command until the postpone window ends and holds nothing", () =>
+      Effect.gen(function* () {
+        const { h, server, intentId } = yield* postponedFor({
+          pendingBackgroundTasks: [
+            { kind: "command", taskId: "job-17", command: "private command" },
+            { kind: "subagent", taskId: "child-1", description: "private prompt" },
+          ],
+        });
+        const title = `Title ${A}`;
+        const reason = "command job-17 +1";
+        expect((yield* h.pending).waiting).toEqual([{ threadId: A, title, reason }]);
+        const status = yield* server.service.statusChanges.pipe(Stream.take(1), Stream.runCollect);
+        expect(status[0]?.waitingFor).toEqual([{ title, reason }]);
+        expect(told(h)[0]!.text).toContain(`${title} (${reason})`);
+        expect(told(h)[0]!.text).not.toContain("private");
         yield* TestClock.adjust(Duration.minutes(limits.postponeWindowMinutes - 1));
         expect(yield* server.service.step).toEqual(Option.some("postponed"));
+        expect(yield* server.hold.isHeld).toBe(false);
         yield* TestClock.adjust(Duration.minutes(1));
         expect(yield* server.service.step).toEqual(Option.some("cancelled"));
         expect(yield* server.hold.isHeld).toBe(false);
         const alert = h.sent.find((m) => kindOf(m) === "alert-cancelled")!;
         expect(alert.threadId).toBe(ISSUER);
-        expect(alert.text).toContain(`Title ${A} (background jobs)`);
+        expect(alert.text).toContain(`${title} (${reason})`);
+        expect(alert.text).not.toContain("private");
+        expect(alert.text).not.toContain("still working");
         expect(alert.text).toContain("Nothing was installed");
         expect((yield* h.archived(intentId)).phase).toBe("cancelled");
         expect(Option.isNone(yield* server.service.step)).toBe(true);
