@@ -134,8 +134,8 @@ function ClaimDetails(props: {
         <p className="text-xs text-muted-foreground">
           {gaming.enabled
             ? gaming.until === null
-              ? gt`The running claim finishes, nothing new starts until you switch this off.`
-              : gt`The running claim finishes, nothing new starts until ${{ time: formatClaimClock(gaming.until) }}.`
+              ? gt`The running claim finishes, nothing new starts until you switch this off. It turns off by itself after 30 minutes without a game.`
+              : gt`The running claim finishes, nothing new starts until ${{ time: formatClaimClock(gaming.until) }}. It turns off earlier after 30 minutes without a game.`
             : gt`The running claim finishes, then nothing new starts. Pick how long:`}
         </p>
         <div className="flex flex-wrap gap-1.5">
