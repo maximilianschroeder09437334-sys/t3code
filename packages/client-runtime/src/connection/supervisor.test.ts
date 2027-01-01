@@ -141,6 +141,8 @@ const makeOfflineClient = Effect.fnUntraced(function* (options: {
   readonly app: "active" | "background" | undefined;
   readonly network: NetworkStatus;
   readonly refusedDials?: number;
+  /** The answer of a server that refuses. Without it nothing answers. */
+  readonly httpStatus?: number | undefined;
   /** How long the given dial takes. At once when absent. */
   readonly dialMillis?: (dial: number) => number;
 }) {
@@ -203,6 +205,7 @@ const makeOfflineClient = Effect.fnUntraced(function* (options: {
               return yield* new ConnectionTransientError({
                 reason: "network",
                 detail: "The network is unreachable.",
+                ...(options.httpStatus === undefined ? {} : { httpStatus: options.httpStatus }),
               });
             }
             return {
@@ -403,43 +406,44 @@ it.effect("an open phone app keeps trying while the offline report stays", () =>
 );
 
 it.effect.each([
-  { client: "an open phone app", app: "active", quick: 1_000 },
-  { client: "a desktop", app: undefined, quick: 4_000 },
-] as const)("$client waits at most $quick ms between its first tries", ({ app, quick }) =>
+  { client: "an open phone app", app: "active", httpStatus: undefined, quickTries: 15 },
+  {
+    client: "an open phone app a server turns away",
+    app: "active",
+    httpStatus: 503,
+    quickTries: 2,
+  },
+  { client: "a desktop", app: undefined, httpStatus: undefined, quickTries: 2 },
+] as const)("$client waits at most a second for $quickTries tries", (options) =>
   Effect.gen(function* () {
     const client = yield* makeOfflineClient({
-      app,
+      app: options.app,
       network: "online",
       refusedDials: Number.POSITIVE_INFINITY,
+      httpStatus: options.httpStatus,
     });
-    yield* client.wake("application-active-long");
-    yield* TestClock.adjust("1 millis");
-    const longestWait = Effect.fnUntraced(function* (untilDials: number) {
-      let longest = 0;
+    const nextPause = Effect.gen(function* () {
+      const dials = client.dials;
       let waited = 0;
-      for (let dials = client.dials; client.dials < untilDials; waited += 10) {
-        if (client.dials > dials) {
-          longest = Math.max(longest, waited);
-          waited = 0;
-          dials = client.dials;
-        }
-        yield* TestClock.adjust("10 millis");
-      }
-      return Math.max(longest, waited);
+      for (; client.dials === dials; waited += 10) yield* TestClock.adjust("10 millis");
+      return waited;
     });
-    const first = yield* longestWait(client.dials + 12);
-    expect(first).toBeGreaterThan(quick / 2);
-    expect(first).toBeLessThanOrEqual(quick + 10);
-    // A host that stays away costs an open phone app no more than before.
-    yield* TestClock.adjust("1 minute");
-    const dials = client.dials;
-    yield* TestClock.adjust("10 minutes");
-    expect(client.dials - dials).toBeLessThanOrEqual(300);
-    expect(client.dials - dials).toBeGreaterThanOrEqual(149);
-    // Opening it again makes it quick again.
-    yield* client.wake("application-active-long");
-    yield* TestClock.adjust("1 millis");
-    expect(yield* longestWait(client.dials + 12)).toBeLessThanOrEqual(quick + 10);
+    // The second opening shows that the quick tries start again.
+    for (let opening = 0; opening < 2; opening += 1) {
+      yield* client.wake("application-active-long");
+      yield* TestClock.adjust("1 millis");
+      for (let pause = 1; pause <= options.quickTries; pause += 1) {
+        expect(yield* nextPause).toBeLessThanOrEqual(1_010);
+      }
+      for (let pause = 0; pause < 20; pause += 1) {
+        const waited = yield* nextPause;
+        // The third pause of the old pace is one to two seconds, every later one two to four.
+        expect(waited).toBeGreaterThanOrEqual(
+          options.quickTries === 2 && pause === 0 ? 990 : 1_990,
+        );
+        expect(waited).toBeLessThanOrEqual(4_010);
+      }
+    }
   }),
 );
 

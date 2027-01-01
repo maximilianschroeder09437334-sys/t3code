@@ -109,8 +109,8 @@ const CONNECTS_AFTER_USE_MS = 30_000;
 // wrong, above all behind a VPN that is still starting, and no "online" may follow.
 const OFFLINE_RETRY_DELAY_MS = 1_000;
 // Someone is looking at an open phone app, so after opening it waits at most this long between
-// tries. After this many failures the host or the network is probably really down, so tries get
-// rarer to spare the battery.
+// tries that get no answer. After this many failures the host or the network is probably really
+// down, so tries get rarer to spare the battery.
 const PHONE_FAST_RETRY_MAX_DELAY_MS = 1_000;
 const PHONE_FAST_RETRIES = 15;
 const OFFLINE_RETRY_MAX_DELAY_MS = 30_000;
@@ -2070,8 +2070,12 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       // Without a wakeup nothing else marks the app as open.
       const keepsTryingOffline: boolean =
         (yield* Ref.get(intent)).network === "offline" && isPhoneAppOpen();
+      // A server that answers with an error is reachable and may be overloaded.
+      const gotNoAnswer =
+        error.httpStatus === undefined &&
+        (error.reason === "network" || error.reason === "transport" || error.reason === "timeout");
       const pace: RetryPace =
-        isPhoneAppOpen() && backoffFailures <= PHONE_FAST_RETRIES
+        gotNoAnswer && isPhoneAppOpen() && backoffFailures <= PHONE_FAST_RETRIES
           ? "phone-open"
           : !keepsTryingOffline && (yield* Ref.get(foregroundFastRetry))
             ? "foreground"
@@ -2083,8 +2087,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         !outcome.established &&
         !retryAfterWake &&
         backoffFailures > 1 &&
-        error.httpStatus === undefined &&
-        (error.reason === "network" || error.reason === "transport" || error.reason === "timeout");
+        gotNoAnswer;
       const delayMs = awaitingApproval
         ? APPROVAL_PENDING_RETRY_DELAY_MS
         : firstLoss

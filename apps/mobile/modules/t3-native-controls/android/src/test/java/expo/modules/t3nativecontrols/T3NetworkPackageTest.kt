@@ -78,10 +78,12 @@ class T3NetworkPackageTest {
   @Test
   fun overlappingRequestsEachGetTheirOwnConnection() {
     val arrived = CountDownLatch(2)
+    val overlapped = LinkedBlockingQueue<Boolean>()
     // No answer before both requests are there, so they really overlap.
     val answer = {
       arrived.countDown()
-      arrived.await(5, TimeUnit.SECONDS)
+      overlapped.add(arrived.await(5, TimeUnit.SECONDS))
+      Unit
     }
     serve(answer) { address, opened, closedByClient ->
       val client =
@@ -92,7 +94,7 @@ class T3NetworkPackageTest {
 
       repeat(2) { assertEquals(200, statuses.poll(15, TimeUnit.SECONDS)) }
       repeat(2) { assertNotNull(closedByClient.poll(5, TimeUnit.SECONDS)) }
-      assertEquals(0L, arrived.count)
+      assertEquals(listOf(true, true), overlapped.toList())
       assertEquals(2, opened.size)
       assertEquals(0, client.connectionPool.connectionCount())
     }
