@@ -6,8 +6,7 @@
   "main": "dist-electron/boot.cjs",
   "scripts": {
     "ensure:electron": "node scripts/ensure-electron-runtime.mjs",
-    "start": "node scripts/start-electron.mjs",
-    "i18n:generate": "gt generate"
+    "start": "node scripts/start-electron.mjs"
   },
   "dependencies": {
     "@clerk/electron": "catalog:",

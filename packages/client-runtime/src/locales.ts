@@ -1,33 +1,6 @@
-export const SYSTEM_LANGUAGE = "system";
-
-// Menus show `native` so a user can find theirs from any UI language.
-const LANGUAGE_NAMES: Readonly<
-  Record<string, { readonly native: string; readonly english: string }>
-> = {
-  en: { native: "English", english: "English" },
-  de: { native: "Deutsch", english: "German" },
-  es: { native: "Español", english: "Spanish" },
-  fr: { native: "Français", english: "French" },
-  ja: { native: "日本語", english: "Japanese" },
-  ko: { native: "한국어", english: "Korean" },
-  pl: { native: "Polski", english: "Polish" },
-  "pt-BR": { native: "Português (Brasil)", english: "Portuguese (Brazil)" },
-  ru: { native: "Русский", english: "Russian" },
-  sv: { native: "Svenska", english: "Swedish" },
-  zh: { native: "中文（简体）", english: "Chinese (Simplified)" },
-};
-
-export function nativeLanguageName(locale: string): string {
-  return LANGUAGE_NAMES[locale]?.native ?? locale;
-}
-
-/** Names that find the Language setting in settings search: each language's own and its English one. */
-export function languageSearchTerms(locales: ReadonlyArray<string>): ReadonlyArray<string> {
-  return locales.flatMap((locale) => {
-    const names = LANGUAGE_NAMES[locale];
-    return names ? [names.native, names.english] : [locale];
-  });
-}
+// The fork ships English only. The languages upstream translates into still pick the regional
+// format, so a German device keeps German dates and numbers.
+const FORMATTING_LANGUAGES = ["en", "de", "es", "fr", "ja", "ko", "pl", "pt-BR", "ru", "sv", "zh"];
 
 // Our `zh` is Simplified, so Traditional tags only match an exact locale.
 const TRADITIONAL_CHINESE = /^zh-(hant|tw|hk|mo)\b/;
@@ -45,7 +18,7 @@ function matchSupportedLocale(tag: string, supported: ReadonlyArray<string>): st
   return supported.find((locale) => locale.toLowerCase() === language);
 }
 
-/** Saved setting to active locale; "system" and unknown values follow the host's languages. */
+/** Saved setting to active locale; "system" and unsupported values follow the host's languages. */
 export function resolveLocale(
   language: string,
   systemLocales: ReadonlyArray<string>,
@@ -64,8 +37,11 @@ export function resolveLocaleSelection(
 ): { readonly catalogLocale: string; readonly formattingLocale: string } {
   if (supported.includes(language)) return { catalogLocale: language, formattingLocale: language };
   for (const tag of systemLocales) {
-    const match = matchSupportedLocale(tag, supported);
-    if (match) return { catalogLocale: match, formattingLocale: tag.trim().replaceAll("_", "-") };
+    if (!matchSupportedLocale(tag, FORMATTING_LANGUAGES)) continue;
+    return {
+      catalogLocale: matchSupportedLocale(tag, supported) ?? fallback,
+      formattingLocale: tag.trim().replaceAll("_", "-"),
+    };
   }
   return { catalogLocale: fallback, formattingLocale: fallback };
 }

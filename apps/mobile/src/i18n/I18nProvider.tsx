@@ -9,14 +9,7 @@ import { mobilePreferencesAtom } from "../state/preferences";
 import { FormattingLocaleContext } from "./formattingLocale";
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from "./locales";
 
-export function useLanguagePreference(): string {
-  const preferences = useAtomValue(mobilePreferencesAtom);
-  return AsyncResult.isSuccess(preferences)
-    ? (preferences.value.language ?? DEFAULT_LOCALE)
-    : DEFAULT_LOCALE;
-}
-
-/** Translates the app into the saved language; "system" follows the device. Mounted once in App. */
+/** Sets up GT, in English, and the regional format. Mounted once in App. */
 export function I18nProvider(props: { readonly children: ReactNode }) {
   const preferences = useAtomValue(mobilePreferencesAtom);
   const waiting = AsyncResult.isInitial(preferences);

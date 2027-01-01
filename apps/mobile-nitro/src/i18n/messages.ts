@@ -7,23 +7,7 @@ import gtConfig from "../../../mobile/gt.config.json" with { type: "json" };
 export type MessageResolver = M;
 
 export const DEFAULT_LOCALE = gtConfig.defaultLocale;
-export const SUPPORTED_LOCALES: ReadonlyArray<string> = [DEFAULT_LOCALE, ...gtConfig.locales];
-
-// apps/mobile's committed catalogs: apps/mobile's gt.config.json scans this app too, so one
-// `vp run i18n:generate` there keeps both apps' keys. English is the source and loads nothing.
-const CATALOGS: Readonly<Record<string, () => Promise<{ readonly default: unknown }>>> = {
-  es: () => import("../../../mobile/src/i18n/translations/es.json", { with: { type: "json" } }),
-  zh: () => import("../../../mobile/src/i18n/translations/zh.json", { with: { type: "json" } }),
-  "pt-BR": () =>
-    import("../../../mobile/src/i18n/translations/pt-BR.json", { with: { type: "json" } }),
-  fr: () => import("../../../mobile/src/i18n/translations/fr.json", { with: { type: "json" } }),
-  de: () => import("../../../mobile/src/i18n/translations/de.json", { with: { type: "json" } }),
-  ja: () => import("../../../mobile/src/i18n/translations/ja.json", { with: { type: "json" } }),
-  ko: () => import("../../../mobile/src/i18n/translations/ko.json", { with: { type: "json" } }),
-  pl: () => import("../../../mobile/src/i18n/translations/pl.json", { with: { type: "json" } }),
-  ru: () => import("../../../mobile/src/i18n/translations/ru.json", { with: { type: "json" } }),
-  sv: () => import("../../../mobile/src/i18n/translations/sv.json", { with: { type: "json" } }),
-};
+const SUPPORTED_LOCALES: ReadonlyArray<string> = [DEFAULT_LOCALE, ...gtConfig.locales];
 
 let gtInitPromise: Promise<void> | undefined;
 
@@ -34,10 +18,7 @@ export function ensureGTInitialized(): Promise<void> {
   gtInitPromise = initializeGT({
     defaultLocale: DEFAULT_LOCALE,
     locales: [...SUPPORTED_LOCALES],
-    loadTranslations: async (locale) => {
-      const load = CATALOGS[locale];
-      return load ? (await load()).default : {};
-    },
+    loadTranslations: async () => ({}),
   }).catch((error) => {
     gtInitPromise = undefined;
     throw error;

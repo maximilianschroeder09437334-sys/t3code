@@ -29,32 +29,11 @@ describe("mobile-nitro i18n (GT v12)", () => {
     ).toBe("Open merge request");
   });
 
-  it("switches to a non-English catalog and resolves both plain and templated messages", async () => {
-    await applyLanguage("system", ["de-AT"]);
+  it("shows English for a saved German and keeps the device's regional format", async () => {
+    await applyLanguage("de", ["de-AT"]);
     expect(currentFormattingLocale()).toBe("de-AT");
-    expect(m(msg("Cancel"))).toBe("Abbrechen");
-    await applyLanguage("system", ["de-CH"]);
-    expect(currentFormattingLocale()).toBe("de-CH");
-    expect(m(msg("Cancel"))).toBe("Abbrechen");
-    expect(m(msg`#${{ number: 42 }} changes`)).not.toBe("#42 changes");
-    await applyLanguage("en", []);
     expect(m(msg("Cancel"))).toBe("Cancel");
   });
-
-  it("shows a settings page with no environment connected in Polish", async () => {
-    await applyLanguage("pl", []);
-    expect(m(msg("Connect an environment to change its settings."))).not.toBe(
-      "Connect an environment to change its settings.",
-    );
-  });
-
-  it.each(["de", "fr", "ja", "ko", "pl", "pt-BR", "ru", "sv", "zh"])(
-    "shows an empty license search in %s",
-    async (language) => {
-      await applyLanguage(language, []);
-      expect(m(msg("No licenses match that search."))).not.toBe("No licenses match that search.");
-    },
-  );
 
   it("keeps cached plural answers apart for rules that differ", () => {
     const ask = (rules: Intl.PluralRules) => [1, 2].map((count) => rules.select(count));

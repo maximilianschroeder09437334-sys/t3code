@@ -15,3 +15,16 @@ describe("resolveLocaleSelection", () => {
     });
   });
 });
+
+describe("English only", () => {
+  it.each([
+    ["de", ["de-DE", "en-GB"], "de-DE"],
+    ["system", ["de-AT"], "de-AT"],
+    ["de", ["tr-TR"], "en"],
+  ] as const)("saved %s on %j shows English", (language, systemLocales, formattingLocale) => {
+    expect(resolveLocaleSelection(language, systemLocales, ["en"], "en")).toEqual({
+      catalogLocale: "en",
+      formattingLocale,
+    });
+  });
+});
