@@ -26023,8 +26023,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const { subagents } = yield* projectionStore
           .getThreadRecords(input.parentThreadId, ["subagents"], { subagentIds: [input.taskId] })
           .pipe(mapDispatchError(command));
-        // A moved task's child belongs to the successor: nothing here may stop it.
-        if (subagents.some((task) => task.id === input.taskId && task.transferredTo !== undefined))
+        // A moved task's child belongs to the successor: nothing here may stop it. The caller just
+        // read this row, so a missing one means the task moved on before the lock.
+        const owned = subagents.find((task) => task.id === input.taskId);
+        if (owned === undefined || owned.transferredTo !== undefined)
           return yield* new OrchestratorDispatchError({
             commandId: command.commandId,
             commandType: command.type,

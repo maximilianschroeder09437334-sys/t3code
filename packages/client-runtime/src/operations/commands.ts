@@ -30,6 +30,7 @@ import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationV2CheckpointUnavailableError,
+  OrchestrationV2DispatchCommandError,
   type OrchestrationV2Command,
   type OrchestrationV2CreationSource,
   type OrchestrationV2GetThreadProjectionInput,
@@ -1158,7 +1159,15 @@ export const interruptThreadTurn = Effect.fn("EnvironmentCommands.interruptThrea
       }
       threadId = subagent.childThreadId;
     } else {
-      if (subagent?.runId == null) return { sequence: 0 };
+      // The task moved on after this list was read: say so, a silent success would leave it running.
+      if (subagent === undefined) {
+        return yield* new OrchestrationV2DispatchCommandError({
+          commandId: yield* allocateCommandId(input),
+          commandType: "subagent.stop",
+          message: "This agent is no longer in this thread. Open the agent to stop it.",
+        });
+      }
+      if (subagent.runId == null) return { sequence: 0 };
       return yield* dispatch({
         type: "subagent.stop",
         commandId: yield* allocateCommandId(input),

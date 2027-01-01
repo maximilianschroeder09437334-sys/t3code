@@ -1606,6 +1606,38 @@ it.layer(layerForwardTestWithQuestions)("thread takeover guard, forward and reco
     }),
   );
 
+  it.effect(
+    "11: a cancel from an owner without the task's row leaves the moved child running",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* setup("t11-no-row-cancel");
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const before = (yield* orchestrator.getThreadProjection(s.child)).runs.at(-1)!.status;
+        // The successor has no row before the takeover, like a middle owner after a second move.
+        const cancelled = yield* orchestrator
+          .cancelDelegatedTask({
+            parentThreadId: s.successor,
+            taskId: s.taskId,
+            command: {
+              type: "thread.stop",
+              commandId: CommandId.make("t11-no-row-cancel"),
+              threadId: s.child,
+              stopDelegatedTasks: false,
+            },
+            stopDescendants: () => Effect.void,
+          })
+          .pipe(Effect.exit);
+        assert.isTrue(
+          cancelled._tag === "Failure" && String(cancelled.cause).includes("transferred"),
+          String(cancelled),
+        );
+        assert.equal(
+          (yield* orchestrator.getThreadProjection(s.child)).runs.at(-1)!.status,
+          before,
+        );
+      }),
+  );
+
   it.effect("11: cancelling the anchor on the successor stops the child", () =>
     Effect.gen(function* () {
       const s = yield* setup("t11-anchor-cancel");

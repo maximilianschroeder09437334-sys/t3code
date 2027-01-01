@@ -1276,6 +1276,28 @@ describe("V2 environment commands", () => {
       }).pipe(Effect.provide(layerTestRandom)),
   );
 
+  it.effect("a subagent stop fails when the task already left the thread", () =>
+    Effect.gen(function* () {
+      const commands: OrchestrationV2Command[] = [];
+      const supervisor = yield* makeSupervisor({
+        commands,
+        projects: [],
+        advertiseThreadStop: true,
+        projection: { ...v2Projection, subagents: [] },
+      });
+      const error = yield* interruptThreadTurn({
+        commandId: CommandId.make("moved-twice-stop"),
+        threadId: v2ThreadId,
+        subagentId: NodeId.make("moved-twice-subagent"),
+      }).pipe(
+        Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        Effect.flip,
+      );
+      expect(error._tag).toBe("OrchestrationV2DispatchCommandError");
+      expect(commands).toEqual([]);
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
+
   it.effect("stops a thread without relying on background work in the history window", () =>
     Effect.gen(function* () {
       const commands: OrchestrationV2Command[] = [];
