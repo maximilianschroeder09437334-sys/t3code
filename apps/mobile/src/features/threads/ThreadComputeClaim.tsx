@@ -74,7 +74,7 @@ function ClaimTag({ job, multiple }: { job: DisplayClaim; multiple: boolean }) {
       >
         <SymbolView name="cpu" size={14} tintColorClassName="accent-icon-muted" />
         <Text className="shrink text-xs text-foreground-muted">
-          {job.unconfirmed ? <T>Over time, may have ended</T> : <T>Compute claim</T>}
+          {job.unconfirmed ? <T>Past its planned end, may be done</T> : <T>Compute claim</T>}
           {multiple ? ` · ${job.owner}` : null}
           {duration ? ` · ${duration}` : null}
         </Text>

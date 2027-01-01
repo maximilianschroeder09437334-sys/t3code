@@ -102,8 +102,9 @@ function ClaimDetails(props: {
           </Button>
           <p className="text-xs text-muted-foreground">
             <T>
-              T3 messages the claiming and queued threads where it can. A job that is still listed
-              here has not reported its end. New claims wait at least 30 minutes.
+              Stop sends a message to the running and waiting threads T3 can reach. After that, no
+              new job starts for at least 30 minutes. A job still listed here hasn't reported its
+              end yet.
             </T>
           </p>
         </div>
@@ -111,7 +112,7 @@ function ClaimDetails(props: {
       {stopRequest !== null ? (
         <p className="text-xs text-muted-foreground">
           <T>
-            New claims start no earlier than <Var>{formatClaimClock(stopRequest.holdUntil)}</Var>.
+            No new job starts before <Var>{formatClaimClock(stopRequest.holdUntil)}</Var>.
           </T>
         </p>
       ) : null}
@@ -134,9 +135,9 @@ function ClaimDetails(props: {
         <p className="text-xs text-muted-foreground">
           {gaming.enabled
             ? gaming.until === null
-              ? gt`The running claim finishes, nothing new starts until you switch this off. It turns off by itself after 30 minutes without a game.`
-              : gt`The running claim finishes, nothing new starts until ${{ time: formatClaimClock(gaming.until) }}. It turns off earlier after 30 minutes without a game.`
-            : gt`The running claim finishes, then nothing new starts. Pick how long:`}
+              ? gt`Jobs already running can finish, but no new ones start. This turns off by itself after 30 minutes without a game.`
+              : gt`Jobs already running can finish. No new jobs start while this is on. It turns off at ${{ time: formatClaimClock(gaming.until) }} or after 30 minutes without a game, whichever comes first.`
+            : gt`Lets running jobs finish and blocks new ones. Pick how long:`}
         </p>
         <div className="flex flex-wrap gap-1.5">
           {GAMING_PRESETS_HOURS.map((hours) => (

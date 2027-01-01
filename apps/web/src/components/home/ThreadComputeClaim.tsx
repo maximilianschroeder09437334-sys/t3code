@@ -26,7 +26,7 @@ export function ClaimSummary({ job }: { job: DisplayClaim }) {
     return (
       <div className="text-xs text-muted-foreground wrap-anywhere">
         <div>{job.what || job.owner}</div>
-        <T>Over time, may have ended</T>
+        <T>Past its planned end, may be done</T>
         {overdue && ` · ${overdue}`}
       </div>
     );
@@ -107,7 +107,7 @@ function ActiveClaim({
 }) {
   const gt = useGT();
   const uncertain = jobs.every((job) => job.unconfirmed);
-  const label = uncertain ? gt`Over time, may have ended` : gt`Compute claim`;
+  const label = uncertain ? gt`Past its planned end, may be done` : gt`Compute claim`;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- release the parent hover lock if the live claim disappears while the popup is open.
   useEffect(() => () => onOpenChange?.(false), [onOpenChange]);
   return (

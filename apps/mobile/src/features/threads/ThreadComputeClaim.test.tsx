@@ -117,7 +117,7 @@ it("scopes claims to connected rows, separates progress from the clock and clear
   render();
   expect(host.textContent).not.toContain("First job");
   expect(host.textContent).toContain("Second job");
-  expect(host.textContent).toContain("Over time, may have ended");
+  expect(host.textContent).toContain("Past its planned end, may be done");
   expect(host.textContent).not.toContain("elapsed");
   state.overdue = [];
   state.claims = [{ ...child, what: "Replacement", startedAt: 30000 }];

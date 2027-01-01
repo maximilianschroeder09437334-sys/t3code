@@ -112,7 +112,7 @@ it("keeps controls on connected machines and ignores expired jobs for Stop", asy
   ];
   await using screen = await render(header());
   await screen.getByRole("button", { name: "Compute blocked for gaming" }).click();
-  await expect.element(page.getByText(/Over time, may have ended/)).toBeVisible();
+  await expect.element(page.getByText(/Past its planned end, may be done/)).toBeVisible();
   expect(page.getByRole("button", { name: /Stop now/ }).elements()).toHaveLength(0);
   await page.getByRole("switch", { name: "No compute (gaming) · PC" }).click();
   expect(compute.gaming).toHaveBeenCalledWith(a, false);
