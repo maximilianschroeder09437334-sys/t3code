@@ -672,6 +672,8 @@ describe("an environment that orders edits by when they were typed", () => {
     expect(next.saved).toEqual([]);
     expect(next.local.get("note")).toEqual(typed);
     expect(waitsToBeSent(storage)).toBe(false);
+    // Kept as the saved copy, in case the server forgets it.
+    expect(storage.size).toBe(1);
   });
 
   it("tells red, blue and red again apart, whichever reply comes late", async () => {

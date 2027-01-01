@@ -185,6 +185,11 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
   }
   const persist = () => store(STORAGE_KEY, pending);
 
+  function keepSaved(key: string, edit: PendingWrite) {
+    saved.set(key, edit);
+    store(SAVED_STORAGE_KEY, saved);
+  }
+
   function dropSaved(key: string) {
     toOffer.delete(key);
     if (saved.delete(key)) store(SAVED_STORAGE_KEY, saved);
@@ -326,6 +331,7 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
     if (!shared || order < 0) return sendOrdered(write);
     const notTypedNow = restored.has(write.answer) || write.editedAt === RESTORED_NOTE_TIME;
     forget(write);
+    if (order === 0) keepSaved(rootFieldKey(write.target), write);
     // Focus protects typing. Otherwise `reconcile` applies the newer answer.
     if (order > 0 && notTypedNow) ports.writeLocal(write.target, shared.answer);
   }
@@ -366,10 +372,8 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
           } else {
             if (typedAt !== undefined) newestStamps.set(key, { typedAt, sourceId: edit.sourceId });
             forget(latest);
-            if (refused === undefined) {
-              saved.set(key, { ...latest, typedAt: typedAt ?? edit.typedAt });
-              store(SAVED_STORAGE_KEY, saved);
-            }
+            if (refused === undefined)
+              keepSaved(key, { ...latest, typedAt: typedAt ?? edit.typedAt });
           }
         },
         () => {
