@@ -85,8 +85,6 @@ import IconGitPullRequestClosed from "@tabler/icons-react-native/IconGitPullRequ
 import IconGitPullRequestDraft from "@tabler/icons-react-native/IconGitPullRequestDraft";
 import IconGitFork from "@tabler/icons-react-native/IconGitFork";
 import IconBook2 from "@tabler/icons-react-native/IconBook2";
-import IconGitCommit from "@tabler/icons-react-native/IconGitCommit";
-import IconGitBranch from "@tabler/icons-react-native/IconGitBranch";
 import IconGitMerge from "@tabler/icons-react-native/IconGitMerge";
 import IconGitPullRequest from "@tabler/icons-react-native/IconGitPullRequest";
 import IconHammer from "@tabler/icons-react-native/IconHammer";
@@ -167,6 +165,7 @@ import IconX from "@tabler/icons-react-native/IconX";
 import type { AndroidSymbol, SFSymbol, SymbolViewProps } from "expo-symbols";
 import { StyleSheet, View } from "react-native";
 import { withUniwind } from "uniwind";
+import { IconGitBranch, IconGitCommit } from "./GitGlyphs";
 
 const ANDROID_ICON_BY_SF_SYMBOL = {
   plusminus: IconPlusMinus,
