@@ -300,9 +300,9 @@ export const lintIgnorePatterns = [
   "apps/mobile-nitro/Modules/**/*.nitro.ts",
 ];
 
-// Registered always so a disable comment for intentional English counts as used.
-// `vp run i18n:untranslated` runs it alone through vite.i18n-audit.config.ts.
-export const untranslatedCopy = {
+// English only, so unwrapped copy is no error. The rule stays registered because upstream's
+// disable comments would otherwise count as unused.
+const untranslatedCopy = {
   files: [
     "apps/web/src/**",
     "apps/mobile/src/**",
@@ -317,7 +317,7 @@ export const untranslatedCopy = {
     "apps/mobile/src/features/development/**",
     "packages/client-runtime/src/rpc/**",
   ],
-  rules: { "t3code/no-untranslated-copy": "error" as const },
+  rules: { "t3code/no-untranslated-copy": "warn" as const },
 };
 
 export default defineConfig({
@@ -430,14 +430,6 @@ export default defineConfig({
         files: [".devcontainer/devcontainer.json"],
         options: {
           trailingComma: "none",
-        },
-      },
-      {
-        // Short messages on one line. Collapsing also undoes the indentation `gt generate` writes.
-        files: ["apps/*/src/i18n/translations/*.json"],
-        options: {
-          printWidth: 320,
-          objectWrap: "collapse",
         },
       },
     ],
