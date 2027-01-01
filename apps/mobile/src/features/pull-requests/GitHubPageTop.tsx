@@ -35,7 +35,8 @@ export function GitHubPageTop({
         >
           {title}
         </Text>
-        {actions}
+        {/* Taller than the title for the finger, without pushing the status down. */}
+        {actions ? <View className="-my-1.5">{actions}</View> : null}
       </View>
       {/* Keeps its line while loading, so nothing below jumps. */}
       <Text className="mt-1 min-h-5 text-sm text-foreground-muted">{status}</Text>
