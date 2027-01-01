@@ -83,7 +83,7 @@ function ClaimDetails(props: {
               : gt`${{ count: queue.length }} queued after it: ${{ names: queue.map((waiter) => waiter.owner).join(", ") }}`}
           </span>
           <Button
-            size="sm"
+            size="sm-multiline"
             aria-label={gt`Stop now · ${{ machine }}`}
             variant="destructive-outline"
             disabled={pending}
@@ -92,7 +92,7 @@ function ClaimDetails(props: {
             <T>Stop now</T>
           </Button>
           <Button
-            size="sm"
+            size="sm-multiline"
             aria-label={gt`Stop after next save point · ${{ machine }}`}
             variant="outline"
             disabled={pending}
